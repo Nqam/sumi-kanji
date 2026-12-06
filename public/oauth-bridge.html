@@ -100,6 +100,10 @@
         opacity: 0.6;
         cursor: default;
       }
+      .btn-success {
+        background: var(--success);
+        color: #fff;
+      }
       .btn-secondary {
         background: transparent;
         color: var(--ink);
@@ -134,7 +138,12 @@
       </p>
       <div id="status" class="status" role="status"></div>
       <button id="loginBtn" type="button" class="btn btn-primary">Войти через Google</button>
-      <a id="returnBtn" class="btn btn-secondary" href="sumikanji://oauth-callback#error=cancelled" style="display: none">
+      <a
+        id="returnBtn"
+        class="btn btn-success"
+        href="sumikanji://oauth-callback?error=cancelled"
+        style="display: none"
+      >
         Вернуться в Sumi Kanji
       </a>
     </main>
@@ -154,28 +163,50 @@
           statusEl.className = 'status show ' + kind;
         }
 
-        function buildReturnUrl(fragmentParams) {
-          var q = state ? '?state=' + encodeURIComponent(state) : '';
-          return 'sumikanji://oauth-callback' + q + '#' + fragmentParams;
+        function buildQuery(extraParams) {
+          var q = new URLSearchParams();
+          if (state) q.set('state', state);
+          for (var k in extraParams) {
+            if (Object.prototype.hasOwnProperty.call(extraParams, k) && extraParams[k] != null) {
+              q.set(k, String(extraParams[k]));
+            }
+          }
+          return q.toString();
         }
 
-        function showReturn(url) {
+        function buildSchemeUrl(extraParams) {
+          return 'sumikanji://oauth-callback?' + buildQuery(extraParams);
+        }
+
+        function buildIntentUrl(extraParams) {
+          return (
+            'intent://oauth-callback?' +
+            buildQuery(extraParams) +
+            '#Intent;scheme=sumikanji;package=com.nqam.sumikanji;end;'
+          );
+        }
+
+        function showReturn(url, isSuccess) {
           returnBtn.href = url;
+          returnBtn.className = isSuccess ? 'btn btn-success' : 'btn btn-secondary';
           returnBtn.style.display = 'inline-flex';
         }
 
         if (!clientId) {
           setStatus('Не передан Google OAuth Client ID.', 'err');
           loginBtn.disabled = true;
-          showReturn(buildReturnUrl('error=' + encodeURIComponent('missing_client_id')));
+          showReturn(buildIntentUrl({ error: 'missing_client_id' }), false);
           return;
         }
 
-        returnBtn.href = buildReturnUrl('error=' + encodeURIComponent('cancelled'));
+        returnBtn.href = buildIntentUrl({ error: 'cancelled' });
 
         loginBtn.addEventListener('click', function () {
           if (!window.google || !window.google.accounts || !window.google.accounts.oauth2) {
-            setStatus('Google Identity Services ещё загружается. Подождите 1–2 секунды и нажмите снова.', 'err');
+            setStatus(
+              'Google Identity Services ещё загружается. Подождите 1–2 секунды и нажмите снова.',
+              'err'
+            );
             return;
           }
 
@@ -189,20 +220,24 @@
               callback: function (resp) {
                 loginBtn.disabled = false;
                 if (resp && resp.access_token) {
-                  var frag =
-                    'access_token=' +
-                    encodeURIComponent(resp.access_token) +
-                    '&expires_in=' +
-                    encodeURIComponent(String(resp.expires_in || 3600));
-                  var deepLink = buildReturnUrl(frag);
+                  var payload = {
+                    access_token: resp.access_token,
+                    expires_in: resp.expires_in || 3600,
+                  };
+                  var intentUrl = buildIntentUrl(payload);
+                  var schemeUrl = buildSchemeUrl(payload);
                   setStatus('Вход выполнен! Возвращаемся в Sumi Kanji...', 'ok');
-                  showReturn(deepLink);
-                  window.location.href = deepLink;
+                  loginBtn.style.display = 'none';
+                  showReturn(intentUrl, true);
+                  try {
+                    window.location.href = intentUrl;
+                  } catch (e) {
+                    window.location.href = schemeUrl;
+                  }
                 } else {
                   var errCode = (resp && resp.error) || 'auth_cancelled';
-                  var errLink = buildReturnUrl('error=' + encodeURIComponent(errCode));
                   setStatus('Ошибка авторизации: ' + errCode, 'err');
-                  showReturn(errLink);
+                  showReturn(buildIntentUrl({ error: errCode }), false);
                 }
               },
             });
@@ -211,7 +246,7 @@
             loginBtn.disabled = false;
             var msg = (e && e.message) || 'oauth_init_failed';
             setStatus('Не удалось запустить вход: ' + msg, 'err');
-            showReturn(buildReturnUrl('error=' + encodeURIComponent(msg)));
+            showReturn(buildIntentUrl({ error: msg }), false);
           }
         });
       })();

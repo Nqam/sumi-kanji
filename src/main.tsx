@@ -6,6 +6,20 @@ import { App } from './App';
 
 import { isAndroidApp } from './lib/androidBridge';
 
+// If a stale Service Worker ever serves index.html for oauth-bridge.html, unregister & reload directly
+if (
+  typeof window !== 'undefined' &&
+  window.location.pathname.endsWith('oauth-bridge.html') &&
+  'serviceWorker' in navigator
+) {
+  navigator.serviceWorker
+    .getRegistrations()
+    .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+    .finally(() => {
+      window.location.replace(window.location.href);
+    });
+}
+
 if ('serviceWorker' in navigator && import.meta.env.PROD && !isAndroidApp()) {
   window.addEventListener('load', () => {
     navigator.serviceWorker

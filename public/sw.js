@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sumi-kanji-v27';
+const CACHE_NAME = 'sumi-kanji-v28';
 const BASE = '/sumi-kanji/';
 
 self.addEventListener('install', (event) => {
@@ -49,6 +49,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith('/oauth-bridge.html')) return;
 
   // Cache-first for static kanji/stroke data JSON files & hashed Vite assets
   if (

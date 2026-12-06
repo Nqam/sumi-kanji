@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -26,10 +27,14 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.browser.customtabs.CustomTabColorSchemeParams
+import androidx.browser.customtabs.CustomTabsClient
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.doOnLayout
 import androidx.webkit.WebViewAssetLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -158,6 +163,7 @@ class MainActivity : AppCompatActivity() {
 
         configureWebView()
         setupBackNavigation()
+        applyEdgeGestureExclusion()
         handleOAuthIntent(intent)
 
         webView.loadUrl("https://appassets.androidplatform.net/sumi-kanji/index.html")
@@ -293,16 +299,34 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupBackNavigation() {
+        // Never allow Android/Samsung left-or-right edge-swipe back gesture to exit the app
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (webView.canGoBack()) {
                     webView.goBack()
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
                 }
             }
         })
+    }
+
+    private fun applyEdgeGestureExclusion() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        rootContainer.doOnLayout { v ->
+            val density = resources.displayMetrics.density
+            val edgeWidth = (36 * density).toInt()
+            val bandHeight = minOf(v.height, (200 * density).toInt())
+            val top = ((v.height - bandHeight) / 2).coerceAtLeast(0)
+            val bottom = (top + bandHeight).coerceAtMost(v.height)
+            if (v.width > edgeWidth * 2 && bottom > top) {
+                ViewCompat.setSystemGestureExclusionRects(
+                    v,
+                    listOf(
+                        Rect(0, top, edgeWidth, bottom),
+                        Rect(v.width - edgeWidth, top, v.width, bottom)
+                    )
+                )
+            }
+        }
     }
 
     private fun takePersistableRwPermission(uri: Uri) {
@@ -390,9 +414,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         val fragmentParams = parseFragmentParams(data.encodedFragment)
-        val accessToken = fragmentParams["access_token"]
-        val expiresIn = fragmentParams["expires_in"]?.toIntOrNull() ?: 3600
-        val error = fragmentParams["error"]
+        val accessToken = data.getQueryParameter("access_token") ?: fragmentParams["access_token"]
+        val expiresIn = (data.getQueryParameter("expires_in") ?: fragmentParams["expires_in"])
+            ?.toIntOrNull() ?: 3600
+        val error = data.getQueryParameter("error") ?: fragmentParams["error"]
 
         if (!accessToken.isNullOrBlank()) {
             val res = JSONObject()
@@ -566,16 +591,31 @@ class MainActivity : AppCompatActivity() {
                     .appendQueryParameter("state", state)
                     .build()
                 try {
-                    startActivity(Intent(Intent.ACTION_VIEW, bridgeUri))
+                    val customTabsPkg = CustomTabsClient.getPackageName(this@MainActivity, null)
+                    val colorParams = CustomTabColorSchemeParams.Builder()
+                        .setToolbarColor(Color.parseColor("#FAF8F5"))
+                        .build()
+                    val customTabsIntent = CustomTabsIntent.Builder()
+                        .setShowTitle(true)
+                        .setDefaultColorSchemeParams(colorParams)
+                        .build()
+                    if (!customTabsPkg.isNullOrBlank()) {
+                        customTabsIntent.intent.setPackage(customTabsPkg)
+                    }
+                    customTabsIntent.launchUrl(this@MainActivity, bridgeUri)
                 } catch (e: Exception) {
-                    pendingOAuthCallbackId = null
-                    pendingOAuthState = null
-                    oauthInFlight = false
-                    dispatchCallback(
-                        callbackId,
-                        false,
-                        errorJson(e.message ?: "Не удалось открыть системный браузер")
-                    )
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, bridgeUri))
+                    } catch (fallbackErr: Exception) {
+                        pendingOAuthCallbackId = null
+                        pendingOAuthState = null
+                        oauthInFlight = false
+                        dispatchCallback(
+                            callbackId,
+                            false,
+                            errorJson(fallbackErr.message ?: e.message ?: "Не удалось открыть браузер")
+                        )
+                    }
                 }
             }
         }

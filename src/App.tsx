@@ -128,6 +128,24 @@ export function App() {
     };
   }, []);
 
+  // Prevent Samsung/Android edge-swipe back gesture from exiting the Web/PWA app
+  useEffect(() => {
+    try {
+      window.history.pushState({ sumiBackGuard: true }, '', window.location.href);
+    } catch {
+      // ignore
+    }
+    const onPopState = () => {
+      try {
+        window.history.pushState({ sumiBackGuard: true }, '', window.location.href);
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   const showBackupToast = useCallback((msg: string) => {
     setBackupToast(msg);
     if (backupToastTimerRef.current !== null) {
