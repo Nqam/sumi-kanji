@@ -67,3 +67,12 @@ export function accuracyToHue(percent: number): number {
   }
   return Math.round(46 + ((clamped - 50) / 50) * (142 - 46));
 }
+
+/**
+ * Returns 0..1 factor to soften the green end (50..100%) by ~30% while keeping red/yellow vivid.
+ */
+export function accuracyToSoften(percent: number): number {
+  const clamped = Math.max(0, Math.min(100, percent));
+  if (clamped <= 50) return 0;
+  return Number(((clamped - 50) / 50).toFixed(2));
+}

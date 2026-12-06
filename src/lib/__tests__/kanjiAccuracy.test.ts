@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accuracyToHue, computeKanjiAccuracy } from '../kanjiAccuracy';
+import { accuracyToHue, accuracyToSoften, computeKanjiAccuracy } from '../kanjiAccuracy';
 import type { KanjiProgress } from '../../types/kanji';
 
 function makeProgress(patch: Partial<KanjiProgress>): KanjiProgress {
@@ -68,5 +68,14 @@ describe('kanjiAccuracy', () => {
     expect(accuracyToHue(150)).toBe(142);
     expect(accuracyToHue(25)).toBe(24);
     expect(accuracyToHue(75)).toBe(94);
+  });
+
+  it('computes green soften factor only above 50% and clamps bounds', () => {
+    expect(accuracyToSoften(-10)).toBe(0);
+    expect(accuracyToSoften(0)).toBe(0);
+    expect(accuracyToSoften(50)).toBe(0);
+    expect(accuracyToSoften(75)).toBe(0.5);
+    expect(accuracyToSoften(100)).toBe(1);
+    expect(accuracyToSoften(140)).toBe(1);
   });
 });

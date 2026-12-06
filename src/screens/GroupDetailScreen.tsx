@@ -2,7 +2,7 @@ import { useMemo, useState, type CSSProperties } from 'react';
 import { ArrowLeft, CheckCircle2, Play, Search } from 'lucide-react';
 import type { KanjiEntry, KanjiProgress, KanjiStatus } from '../types/kanji';
 import { computeGroupProgress, type KanjiGroup } from '../lib/groups';
-import { accuracyToHue, computeKanjiAccuracy } from '../lib/kanjiAccuracy';
+import { accuracyToHue, accuracyToSoften, computeKanjiAccuracy } from '../lib/kanjiAccuracy';
 
 interface GroupDetailScreenProps {
   group: KanjiGroup;
@@ -191,6 +191,8 @@ export function GroupDetailScreen({
               const acc = computeKanjiAccuracy(progress[item.k]);
               const hue =
                 acc.studied && acc.percent !== null ? accuracyToHue(acc.percent) : undefined;
+              const soften =
+                acc.studied && acc.percent !== null ? accuracyToSoften(acc.percent) : undefined;
               const titleText =
                 acc.attempts > 0
                   ? `${item.ru.join(', ')} · Точность: ${acc.percent}% (${acc.correct}/${acc.attempts})`
@@ -203,7 +205,11 @@ export function GroupDetailScreen({
                   key={item.k}
                   type="button"
                   className={`kanji-tile status-${st} ${hue !== undefined ? 'has-accuracy' : ''}`}
-                  style={hue !== undefined ? ({ '--heat-hue': hue } as CSSProperties) : undefined}
+                  style={
+                    hue !== undefined
+                      ? ({ '--heat-hue': hue, '--heat-soften': soften } as CSSProperties)
+                      : undefined
+                  }
                   onClick={() => handleTileClick(item)}
                   title={titleText}
                 >
