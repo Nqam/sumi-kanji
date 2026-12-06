@@ -128,7 +128,11 @@ export function SettingsScreen({
     setErrorMsg(null);
     setStatusMsg(null);
     try {
-      const name = await chooseNewLocalFile(payload);
+      const name = await chooseNewLocalFile({
+        ...payload,
+        updatedAt: Date.now(),
+        settings: { ...payload.settings },
+      });
       onUpdateSettings({ localFileName: name });
       onUpdateSync({
         localFileStatus: 'granted',
@@ -498,7 +502,7 @@ export function SettingsScreen({
         </div>
 
         <div className="small muted">
-          Приоритет: <strong>Локальный файл</strong> → Память устройства → Google Диск.
+          Сохраняются весь прогресс, статистика и все настройки (тема, шрифты, обучение, повтор и синхронизация). Приоритет: <strong>Локальный файл</strong> → Память устройства → Google Диск.
         </div>
 
         {sync.localFileName && (

@@ -49,8 +49,7 @@ export function mergeBackups(primary: BackupPayload, secondary: BackupPayload): 
       ...secondary,
       settings: {
         ...secondary.settings,
-        ...primary.settings,
-        googleClientId: primary.settings.googleClientId || secondary.settings.googleClientId,
+        googleClientId: secondary.settings.googleClientId || primary.settings.googleClientId,
         localFileName: primary.settings.localFileName || secondary.settings.localFileName,
       },
       resetAt: effectiveReset || undefined,
@@ -60,14 +59,17 @@ export function mergeBackups(primary: BackupPayload, secondary: BackupPayload): 
   const primaryCount = Object.keys(primary.progress).length;
   const secondaryCount = Object.keys(secondary.progress).length;
 
-  if (primaryCount === 0 && secondaryCount > 0 && secondary.stats.totalTasks >= primary.stats.totalTasks) {
+  // Untouched fresh device (updatedAt === 0) or empty primary receiving a backup: restore all secondary settings & progress
+  if (
+    (primary.updatedAt === 0 && secondary.updatedAt > 0) ||
+    (primaryCount === 0 && secondaryCount > 0 && secondary.stats.totalTasks >= primary.stats.totalTasks)
+  ) {
     return {
       ...secondary,
       ...(effectiveReset ? { resetAt: effectiveReset } : {}),
       settings: {
         ...secondary.settings,
-        ...primary.settings,
-        googleClientId: primary.settings.googleClientId || secondary.settings.googleClientId,
+        googleClientId: secondary.settings.googleClientId || primary.settings.googleClientId,
         localFileName: primary.settings.localFileName || secondary.settings.localFileName,
       },
       updatedAt: Math.max(primary.updatedAt, secondary.updatedAt),
@@ -122,6 +124,10 @@ export function mergeBackups(primary: BackupPayload, secondary: BackupPayload): 
     settings: {
       ...(newerIsPrimary ? secondary.settings : primary.settings),
       ...(newerIsPrimary ? primary.settings : secondary.settings),
+      googleClientId:
+        (newerIsPrimary ? primary.settings.googleClientId : secondary.settings.googleClientId) ||
+        primary.settings.googleClientId ||
+        secondary.settings.googleClientId,
       localFileName: primary.settings.localFileName || secondary.settings.localFileName,
     },
     stats: {

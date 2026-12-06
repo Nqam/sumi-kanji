@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createEmptyBackup, type KanjiProgress } from '../../types/kanji';
+import { createEmptyBackup, DEFAULT_SETTINGS, type KanjiProgress } from '../../types/kanji';
 import { getDisplayStreak, getLocalDateKey } from '../progressUpdater';
+import { normalizeBackupPayload } from '../storage';
 import { mergeBackups } from '../syncManager';
 
 function makeProg(status: KanjiProgress['status'], updatedAt: number): KanjiProgress {
@@ -73,5 +74,46 @@ describe('syncManager mergeBackups', () => {
     stale.stats.currentStreak = 5;
     stale.stats.lastStudyDate = twoDaysAgo;
     expect(getDisplayStreak(stale.stats, now)).toBe(0);
+  });
+
+  it('saves and restores every single UserSettings field onto a fresh device', () => {
+    const freshDevice = createEmptyBackup(); // untouched updatedAt: 0
+    const fullBackup = createEmptyBackup(5000);
+    fullBackup.settings = {
+      ...DEFAULT_SETTINGS,
+      sortMode: 'jlpt',
+      lessonSize: 8,
+      theme: 'dark',
+      kanjiFont: 'brush',
+      fontScale: 'large',
+      strokeAnimSpeed: 'fast',
+      autoAdvanceChoice: true,
+      showReadingsInDraw: false,
+      hapticsEnabled: false,
+      showGhostInPractice: true,
+      showStrokeCountHint: false,
+      reviewIncludeKnown: false,
+      reviewIncludeLearned: true,
+      reviewIncludeNew: true,
+      reviewExerciseMode: 'draw',
+      reviewCount: 20,
+      reviewScopeId: 'jlpt-5',
+      googleClientId: '123-abc.apps.googleusercontent.com',
+      driveFolderId: 'folder-1',
+      driveFolderName: 'Sumi',
+      driveFileId: 'file-1',
+      driveFileName: 'my-backup.json',
+      localFileName: 'local-sumi.json',
+    };
+
+    // Even with 0 learned kanji (settings-only backup), restoring onto fresh device keeps all settings
+    const merged = mergeBackups(freshDevice, fullBackup);
+    expect(merged.settings).toEqual(fullBackup.settings);
+
+    // JSON round-trip via normalizeBackupPayload preserves every key of DEFAULT_SETTINGS
+    const reparsed = normalizeBackupPayload(JSON.parse(JSON.stringify(merged)));
+    expect(reparsed).not.toBeNull();
+    expect(reparsed!.settings).toEqual(fullBackup.settings);
+    expect(Object.keys(reparsed!.settings).sort()).toEqual(Object.keys(DEFAULT_SETTINGS).sort());
   });
 });

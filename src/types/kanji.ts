@@ -72,6 +72,7 @@ export interface UserSettings {
   reviewIncludeNew: boolean;
   reviewExerciseMode: 'alternate' | 'draw' | 'choice';
   reviewCount: number;
+  reviewScopeId: string;
   googleClientId: string;
   driveFolderId: string;
   driveFolderName: string;
@@ -121,6 +122,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   reviewIncludeNew: false,
   reviewExerciseMode: 'alternate',
   reviewCount: 10,
+  reviewScopeId: 'all',
   googleClientId: '',
   driveFolderId: 'root',
   driveFolderName: 'Мой диск',
@@ -143,7 +145,7 @@ export const DEFAULT_STATS: GlobalStats = {
   lastStudyDate: null,
 };
 
-export function createEmptyBackup(now = Date.now()): BackupPayload {
+export function createEmptyBackup(now = 0): BackupPayload {
   return {
     version: 1,
     app: 'sumi-kanji',

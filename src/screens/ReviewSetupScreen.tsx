@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Shuffle } from 'lucide-react';
 import type { KanjiEntry, KanjiProgress, UserSettings } from '../types/kanji';
 import { getGroupsForMode } from '../lib/groups';
@@ -18,8 +18,11 @@ export function ReviewSetupScreen({
   onUpdateSettings,
   onStartReview,
 }: ReviewSetupScreenProps) {
-  const [scopeId, setScopeId] = useState<string>('all');
   const groups = getGroupsForMode(settings.sortMode);
+  const scopeId =
+    settings.reviewScopeId === 'all' || groups.some((g) => g.id === settings.reviewScopeId)
+      ? settings.reviewScopeId
+      : 'all';
 
   const scopedKanji = useMemo(() => {
     if (scopeId === 'all') return allKanji;
@@ -121,7 +124,7 @@ export function ReviewSetupScreen({
           <select
             className="input"
             value={scopeId}
-            onChange={(e) => setScopeId(e.target.value)}
+            onChange={(e) => onUpdateSettings({ reviewScopeId: e.target.value })}
           >
             <option value="all">Все иероглифы ({allKanji.length})</option>
             {groups.map((g) => (
