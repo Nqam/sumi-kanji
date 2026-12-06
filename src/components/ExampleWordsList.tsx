@@ -10,7 +10,7 @@ interface ExampleWordsListProps {
 function HighlightedWord({ word, target }: { word: string; target: string }) {
   const chars = Array.from(word);
   return (
-    <span className="jp" style={{ fontWeight: 600, fontSize: 15 }}>
+    <span className="jp example-word-jp">
       {chars.map((ch, idx) =>
         ch === target ? (
           <span key={idx} style={{ color: 'var(--accent)', fontWeight: 700 }}>
@@ -39,9 +39,9 @@ export function ExampleWordsList({
         <div key={ex.w} className="example-row">
           <div className="row" style={{ gap: 6, flexWrap: 'wrap', flexShrink: 0 }}>
             <HighlightedWord word={ex.w} target={targetKanji} />
-            <span className="jp small muted">({ex.r})</span>
+            <span className="jp muted example-word-reading">({ex.r})</span>
           </div>
-          <div className="small muted" style={{ textAlign: 'right', lineHeight: 1.32 }}>
+          <div className="muted example-word-ru">
             {ex.ru}
           </div>
         </div>

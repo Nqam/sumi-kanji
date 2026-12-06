@@ -62,6 +62,7 @@ export interface UserSettings {
   theme: 'light' | 'dark' | 'auto';
   kanjiFont: 'sans' | 'serif' | 'brush';
   fontScale: 'compact' | 'normal' | 'large';
+  studyFontScale: 'normal' | 'large' | 'xlarge';
   strokeAnimSpeed: 'slow' | 'normal' | 'fast';
   autoAdvanceChoice: boolean;
   showReadingsInDraw: boolean;
@@ -122,6 +123,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   theme: 'auto',
   kanjiFont: 'sans',
   fontScale: 'normal',
+  studyFontScale: 'normal',
   strokeAnimSpeed: 'normal',
   autoAdvanceChoice: false,
   showReadingsInDraw: true,

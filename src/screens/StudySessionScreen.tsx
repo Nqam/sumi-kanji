@@ -37,6 +37,7 @@ interface StudySessionScreenProps {
     | 'autoAdvanceChoice'
     | 'strokeAnimSpeed'
     | 'hapticsEnabled'
+    | 'studyFontScale'
   >;
   sync: SyncStatusState;
   onRecordResult: (
@@ -47,6 +48,7 @@ interface StudySessionScreenProps {
   ) => void;
   onMarkKnown: (kanjiChar: string) => void;
   onCompleteSession: (countAsLesson: boolean) => Promise<void>;
+  onChangeStudyFontScale?: (scale: UserSettings['studyFontScale']) => void;
   onClose: () => void;
   onNextLesson?: () => void;
 }
@@ -58,6 +60,7 @@ export function StudySessionScreen({
   onRecordResult,
   onMarkKnown,
   onCompleteSession,
+  onChangeStudyFontScale,
   onClose,
   onNextLesson,
 }: StudySessionScreenProps) {
@@ -416,8 +419,18 @@ export function StudySessionScreen({
       ? Math.max(1, Math.min(expectedPaths.length - 1, Math.floor(expectedPaths.length * 0.55)))
       : 0;
 
+  const studyScale = settings.studyFontScale ?? 'normal';
+  const cycleStudyFontScale = () => {
+    if (!onChangeStudyFontScale) return;
+    const next =
+      studyScale === 'normal' ? 'large' : studyScale === 'large' ? 'xlarge' : 'normal';
+    onChangeStudyFontScale(next);
+  };
+  const studyScaleLabel =
+    studyScale === 'normal' ? 'Аа' : studyScale === 'large' ? 'Аа+' : 'Аа++';
+
   return (
-    <div className="session-shell">
+    <div className="session-shell" data-study-scale={studyScale}>
       {/* Top Bar */}
       <div className="session-topbar">
         <button type="button" className="btn btn-ghost" onClick={onClose} aria-label="Выйти">
@@ -429,6 +442,17 @@ export function StudySessionScreen({
         <span className="small muted" style={{ fontWeight: 600, minWidth: 38, textAlign: 'right' }}>
           {index + 1}/{steps.length}
         </span>
+        {onChangeStudyFontScale && (
+          <button
+            type="button"
+            className={`study-font-btn ${studyScale !== 'normal' ? 'active' : ''}`}
+            onClick={cycleStudyFontScale}
+            aria-label="Размер шрифта карточки"
+            title="Увеличить шрифт в карточках"
+          >
+            {studyScaleLabel}
+          </button>
+        )}
         {currentStep.type !== 'match_pairs' && (
           <button
             type="button"
@@ -469,16 +493,16 @@ export function StudySessionScreen({
 
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: 21, fontWeight: 700, textTransform: 'capitalize' }}>
+              <div className="study-card-meaning">
                 {kanji.ru.join(', ')}
               </div>
               {kanji.on.length > 0 && (
-                <div className="jp small muted" style={{ marginTop: 6 }}>
+                <div className="jp muted study-card-reading" style={{ marginTop: 6 }}>
                   Он: {kanji.on.join('・')}
                 </div>
               )}
               {kanji.kun.length > 0 && (
-                <div className="jp small muted" style={{ marginTop: 2 }}>
+                <div className="jp muted study-card-reading" style={{ marginTop: 2 }}>
                   Кун: {kanji.kun.join('・')}
                 </div>
               )}
@@ -509,7 +533,7 @@ export function StudySessionScreen({
       {isKanjiChoice && (
         <div className="session-split">
           <div className="card" style={{ textAlign: 'center', padding: '22px 16px' }}>
-            <div className="small muted" style={{ marginBottom: 8 }}>
+            <div className="muted study-card-label" style={{ marginBottom: 8 }}>
               {currentStep.type === 'choice_meaning_to_kanji'
                 ? 'Выберите иероглиф по значению'
                 : currentStep.type === 'choice_word_gap'
@@ -519,29 +543,29 @@ export function StudySessionScreen({
 
             {currentStep.type === 'choice_word_gap' && wordGapInfo ? (
               <div>
-                <div className="jp" style={{ fontSize: 42, fontWeight: 600, letterSpacing: '0.06em' }}>
+                <div className="jp study-card-word">
                   {wordGapInfo.maskedWord}
                 </div>
-                <div className="jp small muted" style={{ marginTop: 6 }}>
+                <div className="jp muted study-card-reading" style={{ marginTop: 6 }}>
                   {wordGapInfo.example.r}
                 </div>
-                <div style={{ fontSize: 16, fontWeight: 600, marginTop: 4 }}>
+                <div className="study-card-word-ru" style={{ marginTop: 4 }}>
                   {wordGapInfo.example.ru}
                 </div>
               </div>
             ) : currentStep.type === 'choice_meaning_to_kanji' ||
               currentStep.type === 'choice_word_gap' ? (
-              <div style={{ fontSize: 22, fontWeight: 700, textTransform: 'capitalize' }}>
+              <div className="study-card-meaning">
                 {kanji.ru.slice(0, 3).join(', ')}
               </div>
             ) : (
-              <div className="jp" style={{ fontSize: 64, fontWeight: 500, lineHeight: 1.15 }}>
+              <div className="jp study-card-kanji">
                 {kanji.k}
               </div>
             )}
 
             {selectedChoice !== null && (
-              <div className="jp small muted" style={{ marginTop: 10 }}>
+              <div className="jp muted study-card-reading" style={{ marginTop: 10 }}>
                 {[...kanji.on, ...kanji.kun].slice(0, 4).join('・')}
               </div>
             )}
@@ -609,13 +633,13 @@ export function StudySessionScreen({
       {currentStep.type === 'choice_reading' && (
         <div className="session-split">
           <div className="card" style={{ textAlign: 'center', padding: '22px 16px' }}>
-            <div className="small muted" style={{ marginBottom: 8 }}>
+            <div className="muted study-card-label" style={{ marginBottom: 8 }}>
               Угадайте чтение иероглифа
             </div>
-            <div className="jp" style={{ fontSize: 64, fontWeight: 500, lineHeight: 1.15 }}>
+            <div className="jp study-card-kanji">
               {kanji.k}
             </div>
-            <div style={{ fontSize: 16, fontWeight: 600, marginTop: 8, textTransform: 'capitalize' }}>
+            <div className="study-card-word-ru" style={{ marginTop: 8, textTransform: 'capitalize' }}>
               {kanji.ru.slice(0, 2).join(', ')}
             </div>
           </div>
@@ -665,13 +689,13 @@ export function StudySessionScreen({
       {currentStep.type === 'choice_stroke_order' && (
         <div className="session-split">
           <div className="card" style={{ textAlign: 'center', padding: '18px 16px' }}>
-            <div className="small muted" style={{ marginBottom: 6 }}>
+            <div className="muted study-card-label" style={{ marginBottom: 6 }}>
               Какая черта рисуется следующей?
             </div>
-            <div style={{ fontSize: 19, fontWeight: 700, textTransform: 'capitalize' }}>
+            <div className="study-card-meaning">
               {kanji.ru.slice(0, 2).join(', ')}
             </div>
-            <div className="small muted" style={{ marginTop: 4 }}>
+            <div className="muted study-card-label" style={{ marginTop: 4 }}>
               Нажмите на нужную черту или выберите её номер
             </div>
           </div>
@@ -715,12 +739,12 @@ export function StudySessionScreen({
       {currentStep.type === 'draw_step_by_step' && (
         <div className="session-split">
           <div className="card" style={{ textAlign: 'center', padding: '14px 16px' }}>
-            <div className="small muted">Черта за чертой — повторите порядок</div>
-            <div style={{ fontSize: 20, fontWeight: 700, textTransform: 'capitalize', marginTop: 4 }}>
+            <div className="muted study-card-label">Черта за чертой — повторите порядок</div>
+            <div className="study-card-meaning" style={{ marginTop: 4 }}>
               {kanji.ru.slice(0, 3).join(', ')}
             </div>
             {settings.showReadingsInDraw && (kanji.on.length > 0 || kanji.kun.length > 0) && (
-              <div className="jp small muted" style={{ marginTop: 4 }}>
+              <div className="jp muted study-card-reading" style={{ marginTop: 4 }}>
                 {[...kanji.on.slice(0, 2), ...kanji.kun.slice(0, 2)].join('・')}
               </div>
             )}
@@ -746,7 +770,7 @@ export function StudySessionScreen({
       {isStandardDraw && (
         <div className="session-split">
           <div className="card" style={{ textAlign: 'center', padding: '14px 16px' }}>
-            <div className="small muted">
+            <div className="muted study-card-label">
               {currentStep.type === 'draw_guided'
                 ? 'Нарисуйте иероглиф (подсказка доступна)'
                 : currentStep.type === 'draw_complete'
@@ -759,23 +783,23 @@ export function StudySessionScreen({
             </div>
             {currentStep.type === 'draw_in_word' && wordGapInfo ? (
               <div style={{ marginTop: 6 }}>
-                <div className="jp" style={{ fontSize: 34, fontWeight: 600, letterSpacing: '0.06em' }}>
+                <div className="jp study-card-word" style={{ fontSize: 'calc(34px * var(--study-scale, 1))' }}>
                   {wordGapInfo.maskedWord}
                 </div>
-                <div className="jp small muted" style={{ marginTop: 2 }}>
+                <div className="jp muted study-card-reading" style={{ marginTop: 2 }}>
                   {wordGapInfo.example.r}
                 </div>
-                <div style={{ fontSize: 15, fontWeight: 600, marginTop: 2 }}>
+                <div className="study-card-word-ru" style={{ marginTop: 2 }}>
                   {wordGapInfo.example.ru}
                 </div>
               </div>
             ) : (
               <>
-                <div style={{ fontSize: 20, fontWeight: 700, textTransform: 'capitalize', marginTop: 4 }}>
+                <div className="study-card-meaning" style={{ marginTop: 4 }}>
                   {kanji.ru.slice(0, 3).join(', ')}
                 </div>
                 {settings.showReadingsInDraw && (kanji.on.length > 0 || kanji.kun.length > 0) && (
-                  <div className="jp small muted" style={{ marginTop: 4 }}>
+                  <div className="jp muted study-card-reading" style={{ marginTop: 4 }}>
                     {[...kanji.on.slice(0, 2), ...kanji.kun.slice(0, 2)].join('・')}
                   </div>
                 )}

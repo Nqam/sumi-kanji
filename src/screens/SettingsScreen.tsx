@@ -497,6 +497,30 @@ export function SettingsScreen({
             ))}
           </div>
         </div>
+
+        <div>
+          <div className="small muted" style={{ marginBottom: 6 }}>
+            Шрифт карточек в уроке
+          </div>
+          <div className="segmented">
+            {(
+              [
+                ['normal', 'Обычный'],
+                ['large', 'Крупный'],
+                ['xlarge', 'Очень крупный'],
+              ] as const
+            ).map(([scale, label]) => (
+              <button
+                key={scale}
+                type="button"
+                className={`segmented-btn ${s.studyFontScale === scale ? 'active' : ''}`}
+                onClick={() => onUpdateSettings({ studyFontScale: scale })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
       </SettingsAccordionSection>
 
       {/* 2. Learning & Interaction */}

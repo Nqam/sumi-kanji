@@ -386,6 +386,7 @@ export function App() {
           onRecordResult={handleRecordTask}
           onMarkKnown={(k) => handleSetKanjiStatus(k, 'known')}
           onCompleteSession={handleCompleteSession}
+          onChangeStudyFontScale={(scale) => handleUpdateSettings({ studyFontScale: scale })}
           onClose={() => setActiveSession(null)}
           onNextLesson={activeGroup ? () => startLessonForGroup(activeGroup) : undefined}
         />
