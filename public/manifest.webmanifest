@@ -7,7 +7,7 @@
   "display": "standalone",
   "background_color": "#FAF8F5",
   "theme_color": "#FAF8F5",
-  "orientation": "any",
+  "orientation": "portrait",
   "icons": [
     {
       "src": "/sumi-kanji/icon.svg",
