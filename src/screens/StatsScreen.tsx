@@ -1,6 +1,8 @@
-import { Award, CheckCircle2, Flame, PenTool, Target } from 'lucide-react';
+import { useMemo, useState, type CSSProperties } from 'react';
+import { Award, CheckCircle2, ChevronDown, Flame, Grid3X3, PenTool, Target } from 'lucide-react';
 import type { GlobalStats, KanjiEntry, KanjiProgress, SortMode } from '../types/kanji';
 import { computeGroupProgress, getGroupsForMode } from '../lib/groups';
+import { accuracyToHue, computeKanjiAccuracy } from '../lib/kanjiAccuracy';
 import { getDisplayStreak, getLocalDateKey } from '../lib/progressUpdater';
 
 interface StatsScreenProps {
@@ -8,11 +10,74 @@ interface StatsScreenProps {
   progress: Record<string, KanjiProgress>;
   stats: GlobalStats;
   sortMode: SortMode;
+  onSelectKanji?: (kanji: KanjiEntry) => void;
 }
 
-export function StatsScreen({ allKanji, progress, stats, sortMode }: StatsScreenProps) {
+export function StatsScreen({
+  allKanji,
+  progress,
+  stats,
+  sortMode,
+  onSelectKanji,
+}: StatsScreenProps) {
+  const [heatmapOpen, setHeatmapOpen] = useState(false);
+  const [selectedChar, setSelectedChar] = useState<string | null>(null);
+
   const overall = computeGroupProgress(allKanji, progress);
   const groups = getGroupsForMode(sortMode);
+
+  const { levelSections, studiedCount } = useMemo(() => {
+    const sections = groups.map((g) => {
+      const items = allKanji.filter(g.filter);
+      let levelStudied = 0;
+      let accSum = 0;
+      for (const k of items) {
+        const info = computeKanjiAccuracy(progress[k.k]);
+        if (info.studied && info.percent !== null) {
+          levelStudied += 1;
+          accSum += info.percent;
+        }
+      }
+      return {
+        id: g.id,
+        title: g.title,
+        items,
+        studiedCount: levelStudied,
+        avgPercent: levelStudied > 0 ? Math.round(accSum / levelStudied) : null,
+      };
+    });
+
+    if (sortMode === 'jlpt') {
+      const outside = allKanji.filter((k) => k.j === null);
+      if (outside.length > 0) {
+        let levelStudied = 0;
+        let accSum = 0;
+        for (const k of outside) {
+          const info = computeKanjiAccuracy(progress[k.k]);
+          if (info.studied && info.percent !== null) {
+            levelStudied += 1;
+            accSum += info.percent;
+          }
+        }
+        sections.push({
+          id: 'jlpt-other',
+          title: 'Вне JLPT',
+          items: outside,
+          studiedCount: levelStudied,
+          avgPercent: levelStudied > 0 ? Math.round(accSum / levelStudied) : null,
+        });
+      }
+    }
+
+    const totalStudied = sections.reduce((sum, s) => sum + s.studiedCount, 0);
+    return { levelSections: sections, studiedCount: totalStudied };
+  }, [allKanji, groups, progress, sortMode]);
+
+  const selectedKanji = useMemo(
+    () => (selectedChar ? allKanji.find((k) => k.k === selectedChar) ?? null : null),
+    [allKanji, selectedChar],
+  );
+  const selectedAccuracy = selectedKanji ? computeKanjiAccuracy(progress[selectedKanji.k]) : null;
 
   const displayStreak = getDisplayStreak(stats);
   const totalAcc =
@@ -198,6 +263,130 @@ export function StatsScreen({ allKanji, progress, stats, sortMode }: StatsScreen
             );
           })}
         </div>
+      </div>
+
+      {/* Collapsible Per-Kanji Accuracy Heatmap */}
+      <div className={`card settings-accordion tablet-span-full ${heatmapOpen ? 'open' : ''}`}>
+        <button
+          type="button"
+          className="settings-accordion-trigger"
+          aria-expanded={heatmapOpen}
+          onClick={() => setHeatmapOpen((v) => !v)}
+        >
+          <div className="row" style={{ gap: 10, minWidth: 0 }}>
+            <div
+              className="settings-accordion-icon"
+              style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+            >
+              <Grid3X3 size={18} />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 600, fontSize: 15 }}>Точность по каждому иероглифу</div>
+              <div className="small muted settings-accordion-summary">
+                Сетка всех иероглифов по {sortMode === 'grade' ? 'классам' : 'уровням JLPT'}
+              </div>
+            </div>
+          </div>
+          <div className="row" style={{ gap: 8, flexShrink: 0 }}>
+            <span className="pill">
+              {studiedCount}/{allKanji.length}
+            </span>
+            <ChevronDown size={18} className="settings-accordion-chevron" />
+          </div>
+        </button>
+
+        {heatmapOpen && (
+          <div className="settings-accordion-body">
+            <div className="kanji-heatmap-legend">
+              <div className="row" style={{ gap: 6 }}>
+                <span className="kanji-heatmap-swatch" aria-hidden="true" />
+                <span>Не изучался</span>
+              </div>
+              <div className="kanji-heatmap-gradient-wrap">
+                <span>0%</span>
+                <span className="kanji-heatmap-gradient-bar" aria-hidden="true" />
+                <span>100%</span>
+              </div>
+            </div>
+
+            {selectedKanji && selectedAccuracy && (
+              <div className="kanji-heatmap-inspector">
+                <div className="row" style={{ gap: 10, minWidth: 0 }}>
+                  <span
+                    className="jp"
+                    style={{ fontSize: 28, fontWeight: 600, lineHeight: 1, flexShrink: 0 }}
+                  >
+                    {selectedKanji.k}
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: 14 }}>
+                      {selectedKanji.ru[0] || selectedKanji.en[0] || '—'}
+                      {selectedAccuracy.studied && selectedAccuracy.percent !== null
+                        ? ` · ${selectedAccuracy.percent}%`
+                        : ' · не изучался'}
+                    </div>
+                    <div className="small muted">
+                      {selectedAccuracy.attempts > 0
+                        ? `Верно ${selectedAccuracy.correct}/${selectedAccuracy.attempts} · Рисование ${selectedAccuracy.drawSuccess}/${selectedAccuracy.drawAttempts} · Тесты ${selectedAccuracy.quizSuccess}/${selectedAccuracy.quizAttempts}`
+                        : selectedAccuracy.studied
+                          ? 'Отмечен как изученный / знакомый'
+                          : 'Пока нет попыток'}
+                    </div>
+                  </div>
+                </div>
+                {onSelectKanji && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ flexShrink: 0 }}
+                    onClick={() => onSelectKanji(selectedKanji)}
+                  >
+                    Карточка
+                  </button>
+                )}
+              </div>
+            )}
+
+            {levelSections.map((section) => (
+              <div key={section.id} className="kanji-heatmap-level">
+                <div className="row-between small">
+                  <span style={{ fontWeight: 700 }}>{section.title}</span>
+                  <span className="muted">
+                    {section.studiedCount}/{section.items.length}
+                    {section.avgPercent !== null ? ` · ср. ${section.avgPercent}%` : ''}
+                  </span>
+                </div>
+                <div className="kanji-heatmap-grid">
+                  {section.items.map((k) => {
+                    const info = computeKanjiAccuracy(progress[k.k]);
+                    const isSelected = selectedChar === k.k;
+                    const hue = info.percent !== null ? accuracyToHue(info.percent) : undefined;
+                    const titleText =
+                      info.studied && info.percent !== null
+                        ? `${k.k} — ${info.percent}% (${info.correct}/${info.attempts})`
+                        : `${k.k} — не изучался`;
+
+                    return (
+                      <button
+                        key={k.k}
+                        type="button"
+                        className={`kanji-heatmap-tile ${info.studied ? 'studied' : 'unstudied'} ${isSelected ? 'selected' : ''}`}
+                        style={hue !== undefined ? ({ '--heat-hue': hue } as CSSProperties) : undefined}
+                        title={titleText}
+                        aria-label={titleText}
+                        onClick={() =>
+                          setSelectedChar((prev) => (prev === k.k ? null : k.k))
+                        }
+                      >
+                        {k.k}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

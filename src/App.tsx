@@ -611,6 +611,7 @@ export function App() {
                 progress={payload.progress}
                 stats={payload.stats}
                 sortMode={payload.settings.sortMode}
+                onSelectKanji={setSelectedKanji}
               />
             )}
 

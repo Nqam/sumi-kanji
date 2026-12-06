@@ -1411,3 +1411,110 @@ button {
   margin-left: auto;
   overflow-wrap: anywhere;
 }
+
+/* Per-kanji accuracy heatmap in Stats */
+.kanji-heatmap-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.kanji-heatmap-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  opacity: 0.72;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.kanji-heatmap-gradient-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kanji-heatmap-gradient-bar {
+  width: 96px;
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, hsl(2 74% 52%), hsl(46 84% 50%), hsl(142 62% 44%));
+  border: 1px solid var(--border);
+}
+
+.kanji-heatmap-inspector {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.kanji-heatmap-level {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kanji-heatmap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
+  gap: 4px;
+}
+
+@media (min-width: 640px) {
+  .kanji-heatmap-grid {
+    grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  }
+}
+
+.kanji-heatmap-tile {
+  aspect-ratio: 1;
+  border-radius: 7px;
+  font-size: 16px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  font-family: var(--kanji-font);
+  transition: transform 0.1s ease, border-color 0.12s ease;
+  padding: 0;
+}
+
+.kanji-heatmap-tile:active {
+  transform: scale(0.94);
+}
+
+.kanji-heatmap-tile.unstudied {
+  background: var(--surface-muted);
+  color: var(--ink-secondary);
+  opacity: 0.72;
+}
+
+.kanji-heatmap-tile.studied {
+  background: hsl(var(--heat-hue, 142) 78% 89%);
+  border-color: hsl(var(--heat-hue, 142) 68% 48%);
+  color: hsl(var(--heat-hue, 142) 56% 22%);
+  font-weight: 600;
+}
+
+[data-theme='dark'] .kanji-heatmap-tile.studied {
+  background: hsl(var(--heat-hue, 142) 48% 24%);
+  border-color: hsl(var(--heat-hue, 142) 62% 46%);
+  color: hsl(var(--heat-hue, 142) 80% 84%);
+}
+
+.kanji-heatmap-tile.selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  z-index: 1;
+}
