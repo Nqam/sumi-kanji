@@ -31,7 +31,8 @@ export function MatchPairsCard({
 
   const [selectedLeft, setSelectedLeft] = useState<string | null>(null);
   const [selectedRight, setSelectedRight] = useState<string | null>(null);
-  const [matched, setMatched] = useState<Set<string>>(() => new Set());
+  const [matchedLeft, setMatchedLeft] = useState<Set<string>>(() => new Set());
+  const [matchedRight, setMatchedRight] = useState<Set<string>>(() => new Set());
   const [wrongPair, setWrongPair] = useState<{ left: string; right: string } | null>(null);
   const [mistakes, setMistakes] = useState(0);
   const [done, setDone] = useState(false);
@@ -42,7 +43,8 @@ export function MatchPairsCard({
   useEffect(() => {
     setSelectedLeft(null);
     setSelectedRight(null);
-    setMatched(new Set());
+    setMatchedLeft(new Set());
+    setMatchedRight(new Set());
     setWrongPair(null);
     setMistakes(0);
     setDone(false);
@@ -53,17 +55,28 @@ export function MatchPairsCard({
   }, [items]);
 
   const tryMatch = (leftK: string, rightK: string) => {
-    if (leftK === rightK) {
+    const leftItem = items.find((i) => i.k === leftK);
+    const rightItem = items.find((i) => i.k === rightK);
+    const sameMeaning =
+      leftItem &&
+      rightItem &&
+      leftItem.ru.slice(0, 2).join(', ').toLowerCase() ===
+        rightItem.ru.slice(0, 2).join(', ').toLowerCase();
+
+    if (leftK === rightK || sameMeaning) {
       if (hapticsEnabled && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
         navigator.vibrate(10);
       }
-      const next = new Set(matched);
-      next.add(leftK);
-      setMatched(next);
+      const nextL = new Set(matchedLeft);
+      const nextR = new Set(matchedRight);
+      nextL.add(leftK);
+      nextR.add(rightK);
+      setMatchedLeft(nextL);
+      setMatchedRight(nextR);
       setSelectedLeft(null);
       setSelectedRight(null);
 
-      if (next.size === items.length && !done) {
+      if (nextL.size === items.length && !done) {
         setDone(true);
         onComplete({
           total: items.length,
@@ -85,7 +98,7 @@ export function MatchPairsCard({
   };
 
   const handleLeftClick = (k: string) => {
-    if (matched.has(k) || done) return;
+    if (matchedLeft.has(k) || done) return;
     if (selectedRight) {
       tryMatch(k, selectedRight);
     } else {
@@ -94,7 +107,7 @@ export function MatchPairsCard({
   };
 
   const handleRightClick = (k: string) => {
-    if (matched.has(k) || done) return;
+    if (matchedRight.has(k) || done) return;
     if (selectedLeft) {
       tryMatch(selectedLeft, k);
     } else {
@@ -105,14 +118,14 @@ export function MatchPairsCard({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div className="row-between small muted" style={{ padding: '0 4px' }}>
-        <span>Найдено пар: {matched.size} / {items.length}</span>
+        <span>Найдено пар: {matchedLeft.size} / {items.length}</span>
         <span>Ошибок: {mistakes}</span>
       </div>
 
       <div className="match-columns">
         <div className="match-col">
           {leftItems.map((item) => {
-            const isMatched = matched.has(item.k);
+            const isMatched = matchedLeft.has(item.k);
             const isSelected = selectedLeft === item.k;
             const isWrong = wrongPair?.left === item.k;
             return (
@@ -131,7 +144,7 @@ export function MatchPairsCard({
 
         <div className="match-col">
           {rightItems.map((item) => {
-            const isMatched = matched.has(item.k);
+            const isMatched = matchedRight.has(item.k);
             const isSelected = selectedRight === item.k;
             const isWrong = wrongPair?.right === item.k;
             return (

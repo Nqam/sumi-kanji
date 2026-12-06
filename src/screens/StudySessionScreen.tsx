@@ -429,16 +429,18 @@ export function StudySessionScreen({
         <span className="small muted" style={{ fontWeight: 600, minWidth: 38, textAlign: 'right' }}>
           {index + 1}/{steps.length}
         </span>
-        <button
-          type="button"
-          className="pill known"
-          style={{ cursor: 'pointer', border: 'none' }}
-          onClick={handleMarkKnownInSession}
-          title="Пометить как «Уже знаю» и пропустить"
-        >
-          <CheckCircle2 size={13} />
-          <span>Знаю</span>
-        </button>
+        {currentStep.type !== 'match_pairs' && (
+          <button
+            type="button"
+            className="pill known"
+            style={{ cursor: 'pointer', border: 'none' }}
+            onClick={handleMarkKnownInSession}
+            title="Пометить как «Уже знаю» и пропустить"
+          >
+            <CheckCircle2 size={13} />
+            <span>Знаю</span>
+          </button>
+        )}
       </div>
 
       {/* Step Content */}
@@ -675,9 +677,16 @@ export function StudySessionScreen({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {loadingStrokes || expectedPaths.length < 3 ? (
+            {loadingStrokes ? (
               <div className="card muted" style={{ textAlign: 'center', padding: 32 }}>
                 Загрузка черт...
+              </div>
+            ) : expectedPaths.length < 3 ? (
+              <div className="card" style={{ textAlign: 'center', padding: 24, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div className="small muted">Недостаточно черт для теста порядка</div>
+                <button type="button" className="btn btn-primary btn-full" onClick={advance}>
+                  Пропустить шаг
+                </button>
               </div>
             ) : (
               <StrokeOrderQuizCard

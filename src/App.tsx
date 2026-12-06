@@ -279,22 +279,40 @@ export function App() {
   const handleRefreshApp = async () => {
     if (refreshing) return;
     setRefreshing(true);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 2500);
     try {
       const resp = await fetch(`${import.meta.env.BASE_URL}index.html?t=${Date.now()}`, {
         cache: 'no-store',
+        signal: controller.signal,
       });
       if (resp.ok) {
         if ('caches' in window) {
-          const keys = await caches.keys();
-          await Promise.all(keys.map((k) => caches.delete(k)));
+          const cacheKeys = await caches.keys();
+          await Promise.all(
+            cacheKeys.map(async (key) => {
+              const cache = await caches.open(key);
+              const reqs = await cache.keys();
+              await Promise.all(
+                reqs
+                  .filter((req) => !new URL(req.url).pathname.includes('/data/'))
+                  .map((req) => cache.delete(req))
+              );
+            })
+          );
         }
         if ('serviceWorker' in navigator) {
           const regs = await navigator.serviceWorker.getRegistrations();
-          await Promise.all(regs.map((r) => r.unregister()));
+          await Promise.race([
+            Promise.all(regs.map((r) => r.update().catch(() => {}))),
+            new Promise((resolve) => window.setTimeout(resolve, 1000)),
+          ]);
         }
       }
     } catch {
-      // Offline or network error: keep existing cache and fall through to reload
+      // Offline or timeout: keep existing cache and fall through to reload
+    } finally {
+      window.clearTimeout(timeoutId);
     }
     window.location.reload();
   };

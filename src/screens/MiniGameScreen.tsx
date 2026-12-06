@@ -33,6 +33,25 @@ function shuffleArr<T>(arr: T[]): T[] {
   return copy;
 }
 
+function dedupeByMeaning(items: KanjiEntry[]): KanjiEntry[] {
+  const seen = new Set<string>();
+  const out: KanjiEntry[] = [];
+  for (const item of items) {
+    const key = item.ru.slice(0, 2).join(', ').toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
+function getBlitzMultiplier(combo: number, mode: 'choice' | 'draw'): number {
+  if (mode === 'draw') {
+    return combo >= 6 ? 5 : combo >= 3 ? 3 : combo >= 2 ? 2 : 1;
+  }
+  return combo >= 8 ? 5 : combo >= 5 ? 3 : combo >= 2 ? 2 : 1;
+}
+
 const GAME_TITLES: Record<MiniGameType, string> = {
   pairs: 'Соедини пары',
   memory: 'Мемори',
@@ -137,14 +156,20 @@ function PairsMiniGame({
   onClose: () => void;
 }) {
   const rounds = useMemo(() => {
-    const shuffled = shuffleArr(pool);
-    const totalRounds = Math.min(3, Math.max(1, Math.ceil(shuffled.length / 5)));
+    const deduped = dedupeByMeaning(shuffleArr(pool));
+    const source = deduped.length >= 3 ? deduped : shuffleArr(pool);
+    const totalRounds = Math.min(3, Math.max(1, Math.ceil(source.length / 5)));
     const chunks: KanjiEntry[][] = [];
     for (let r = 0; r < totalRounds; r++) {
-      const start = (r * 5) % shuffled.length;
-      const slice = shuffled.slice(start, start + 5);
-      if (slice.length < 3 && shuffled.length >= 3) {
-        chunks.push(shuffled.slice(0, Math.min(5, shuffled.length)));
+      const start = (r * 5) % source.length;
+      const slice = source.slice(start, start + 5);
+      if (slice.length < 3 && source.length >= 3) {
+        const padded = [...slice];
+        for (const item of source) {
+          if (padded.length >= Math.min(5, source.length)) break;
+          if (!padded.some((p) => p.k === item.k)) padded.push(item);
+        }
+        chunks.push(padded);
       } else {
         chunks.push(slice);
       }
@@ -231,7 +256,9 @@ function MemoryMiniGame({
   onClose: () => void;
 }) {
   const { chosenKanji, cards } = useMemo(() => {
-    const picked = shuffleArr(pool).slice(0, Math.min(6, pool.length));
+    const deduped = dedupeByMeaning(shuffleArr(pool));
+    const source = deduped.length >= 4 ? deduped : shuffleArr(pool);
+    const picked = source.slice(0, Math.min(6, source.length));
     const list: MemoryCardItem[] = [];
     picked.forEach((k) => {
       list.push({ uid: `k-${k.k}`, kanjiChar: k.k, kind: 'kanji', label: k.k });
@@ -506,10 +533,15 @@ function BlitzMiniGame({
   const [strokesMap, setStrokesMap] = useState<Record<string, string[]>>({});
   const [loadingStrokes, setLoadingStrokes] = useState(mode === 'draw');
 
-  const shuffledPool = useMemo(() => shuffleArr(pool), [pool]);
+  const shuffledPool = useMemo(
+    () => (mode === 'draw' ? shuffleArr(pool).slice(0, 30) : shuffleArr(pool)),
+    [mode, pool]
+  );
   const currentKanji = shuffledPool[qIdx % shuffledPool.length];
   const nextTimerRef = useRef<number | null>(null);
   const bestRecordedRef = useRef(false);
+  const initialBestRef = useRef(blitzBestScore);
+  const scoredDrawIdxRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     if (mode !== 'draw') return;
@@ -531,7 +563,7 @@ function BlitzMiniGame({
   }, [mode, shuffledPool]);
 
   useEffect(() => {
-    if (finished) return;
+    if (finished || loadingStrokes) return;
     const id = window.setInterval(() => {
       setTimeLeft((t) => {
         if (t <= 1) {
@@ -542,7 +574,7 @@ function BlitzMiniGame({
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [finished]);
+  }, [finished, loadingStrokes]);
 
   useEffect(() => {
     if (finished && !bestRecordedRef.current) {
@@ -566,6 +598,10 @@ function BlitzMiniGame({
   }, [mode, currentKanji, allKanji, qIdx]);
 
   const advanceQuestion = useCallback(() => {
+    if (nextTimerRef.current !== null) {
+      window.clearTimeout(nextTimerRef.current);
+      nextTimerRef.current = null;
+    }
     setPicked(null);
     setQIdx((i) => i + 1);
   }, []);
@@ -578,7 +614,7 @@ function BlitzMiniGame({
     onRecordResult(currentKanji.k, 'quiz', ok);
     if (ok) {
       const nextCombo = combo + 1;
-      const mult = nextCombo >= 8 ? 5 : nextCombo >= 5 ? 3 : nextCombo >= 2 ? 2 : 1;
+      const mult = getBlitzMultiplier(nextCombo, 'choice');
       setCombo(nextCombo);
       setMaxCombo((m) => Math.max(m, nextCombo));
       setCorrect((c) => c + 1);
@@ -589,21 +625,24 @@ function BlitzMiniGame({
     if (settings.hapticsEnabled && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       navigator.vibrate(ok ? 10 : [16, 28, 16]);
     }
+    if (nextTimerRef.current !== null) window.clearTimeout(nextTimerRef.current);
     nextTimerRef.current = window.setTimeout(advanceQuestion, 280);
   };
 
   const handleBlitzDrawVerified = (res: StrokeVerifyResult) => {
-    if (finished || !currentKanji) return;
+    if (finished || !currentKanji || scoredDrawIdxRef.current.has(qIdx)) return;
+    scoredDrawIdxRef.current.add(qIdx);
     setAnswered((a) => a + 1);
     onRecordResult(currentKanji.k, 'draw', res.passed, res.score);
     if (res.passed) {
       const nextCombo = combo + 1;
-      const mult = nextCombo >= 6 ? 5 : nextCombo >= 3 ? 3 : nextCombo >= 2 ? 2 : 1;
+      const mult = getBlitzMultiplier(nextCombo, 'draw');
       setCombo(nextCombo);
       setMaxCombo((m) => Math.max(m, nextCombo));
       setCorrect((c) => c + 1);
       setScore((s) => s + 25 * mult);
       setTimeLeft((t) => Math.min(75, t + 5));
+      if (nextTimerRef.current !== null) window.clearTimeout(nextTimerRef.current);
       nextTimerRef.current = window.setTimeout(advanceQuestion, 450);
     } else {
       setCombo(0);
@@ -611,14 +650,14 @@ function BlitzMiniGame({
   };
 
   if (finished) {
-    const newRecord = score > blitzBestScore && score > 0;
+    const newRecord = score > initialBestRef.current && score > 0;
     return (
       <MiniGameSummary
         title={newRecord ? 'Новый рекорд!' : 'Время вышло!'}
         subtitle={
           newRecord
-            ? `Предыдущий рекорд (${blitzBestScore}) побит`
-            : `Лучший результат: ${Math.max(blitzBestScore, score)}`
+            ? `Предыдущий рекорд (${initialBestRef.current}) побит`
+            : `Лучший результат: ${Math.max(initialBestRef.current, score)}`
         }
         stats={[
           { label: 'Очки', value: String(score) },
@@ -631,7 +670,7 @@ function BlitzMiniGame({
     );
   }
 
-  const mult = combo >= 8 ? 5 : combo >= 5 ? 3 : combo >= 2 ? 2 : 1;
+  const mult = getBlitzMultiplier(combo, mode);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
