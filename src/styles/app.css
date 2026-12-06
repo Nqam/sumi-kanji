@@ -431,18 +431,92 @@ button {
 }
 
 .kanji-tile.status-learning {
-  border-color: color-mix(in srgb, var(--learning) 45%, var(--border));
-  background: color-mix(in srgb, var(--learning-soft) 50%, var(--surface));
+  border-width: 1.5px;
+  border-color: color-mix(in srgb, var(--learning) 72%, var(--border));
+  background: color-mix(in srgb, var(--learning-soft) 78%, var(--surface));
 }
 
 .kanji-tile.status-mastered {
-  border-color: color-mix(in srgb, var(--success) 50%, var(--border));
-  background: color-mix(in srgb, var(--success-soft) 55%, var(--surface));
+  border-width: 1.5px;
+  border-color: color-mix(in srgb, var(--success) 78%, var(--border));
+  background: color-mix(in srgb, var(--success-soft) 84%, var(--surface));
 }
 
 .kanji-tile.status-known {
-  border-color: color-mix(in srgb, var(--known) 55%, var(--border));
-  background: color-mix(in srgb, var(--known-soft) 75%, var(--surface));
+  border-width: 1.5px;
+  border-color: color-mix(in srgb, var(--known) 82%, var(--border));
+  background: color-mix(in srgb, var(--known-soft) 90%, var(--surface));
+}
+
+.kanji-tile.has-accuracy {
+  border-width: 1.5px;
+  border-color: hsl(var(--heat-hue, 142) 84% 46%);
+  background: linear-gradient(
+    145deg,
+    hsl(var(--heat-hue, 142) 88% 84%),
+    hsl(var(--heat-hue, 142) 90% 77%)
+  );
+  box-shadow:
+    0 0 0 1px hsla(var(--heat-hue, 142), 85%, 50%, 0.22),
+    0 3px 10px hsla(var(--heat-hue, 142), 85%, 48%, 0.24);
+  color: hsl(var(--heat-hue, 142) 62% 18%);
+  font-weight: 600;
+}
+
+[data-theme='dark'] .kanji-tile.has-accuracy {
+  border-color: hsl(var(--heat-hue, 142) 82% 58%);
+  background: linear-gradient(
+    145deg,
+    hsl(var(--heat-hue, 142) 68% 31%),
+    hsl(var(--heat-hue, 142) 70% 23%)
+  );
+  box-shadow:
+    0 0 0 1px hsla(var(--heat-hue, 142), 82%, 58%, 0.28),
+    0 3px 12px hsla(var(--heat-hue, 142), 85%, 52%, 0.28);
+  color: hsl(var(--heat-hue, 142) 90% 90%);
+}
+
+.kanji-tile.has-accuracy .kanji-tile-dot {
+  background: hsl(var(--heat-hue, 142) 82% 44%);
+}
+
+.kanji-tile.status-known.has-accuracy .kanji-tile-dot {
+  background: var(--known);
+}
+
+.kanji-grid-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+  padding: 2px 2px 0;
+}
+
+.kanji-grid-legend-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.kanji-grid-legend-gradient {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kanji-grid-legend-bar {
+  width: 96px;
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, hsl(2 84% 52%), hsl(46 90% 50%), hsl(142 74% 44%));
+  border: 1px solid var(--border);
 }
 
 .kanji-tile-dot {

@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { ArrowLeft, CheckCircle2, Play, Search } from 'lucide-react';
 import type { KanjiEntry, KanjiProgress, KanjiStatus } from '../types/kanji';
 import { computeGroupProgress, type KanjiGroup } from '../lib/groups';
+import { accuracyToHue, computeKanjiAccuracy } from '../lib/kanjiAccuracy';
 
 interface GroupDetailScreenProps {
   group: KanjiGroup;
@@ -171,23 +172,48 @@ export function GroupDetailScreen({
           Нет иероглифов по выбранному фильтру
         </div>
       ) : (
-        <div className="kanji-grid">
-          {filteredItems.map((item) => {
-            const st = progress[item.k]?.status ?? 'new';
-            return (
-              <button
-                key={item.k}
-                type="button"
-                className={`kanji-tile status-${st}`}
-                onClick={() => handleTileClick(item)}
-                title={item.ru.join(', ')}
-              >
-                {st !== 'new' && <span className="kanji-tile-dot" />}
-                <span>{item.k}</span>
-              </button>
-            );
-          })}
-        </div>
+        <>
+          <div className="kanji-grid-legend">
+            <div className="row" style={{ gap: 6 }}>
+              <span className="kanji-grid-legend-swatch" aria-hidden="true" />
+              <span>Не изучен</span>
+            </div>
+            <div className="kanji-grid-legend-gradient">
+              <span>0%</span>
+              <span className="kanji-grid-legend-bar" aria-hidden="true" />
+              <span>100%</span>
+            </div>
+          </div>
+
+          <div className="kanji-grid">
+            {filteredItems.map((item) => {
+              const st = progress[item.k]?.status ?? 'new';
+              const acc = computeKanjiAccuracy(progress[item.k]);
+              const hue =
+                acc.studied && acc.percent !== null ? accuracyToHue(acc.percent) : undefined;
+              const titleText =
+                acc.attempts > 0
+                  ? `${item.ru.join(', ')} · Точность: ${acc.percent}% (${acc.correct}/${acc.attempts})`
+                  : acc.studied
+                    ? `${item.ru.join(', ')} · Изучен`
+                    : item.ru.join(', ');
+
+              return (
+                <button
+                  key={item.k}
+                  type="button"
+                  className={`kanji-tile status-${st} ${hue !== undefined ? 'has-accuracy' : ''}`}
+                  style={hue !== undefined ? ({ '--heat-hue': hue } as CSSProperties) : undefined}
+                  onClick={() => handleTileClick(item)}
+                  title={titleText}
+                >
+                  {st !== 'new' && <span className="kanji-tile-dot" />}
+                  <span>{item.k}</span>
+                </button>
+              );
+            })}
+          </div>
+        </>
       )}
     </>
   );
