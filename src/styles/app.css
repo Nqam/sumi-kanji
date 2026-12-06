@@ -999,13 +999,13 @@ button {
 }
 
 .match-col {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-auto-rows: 1fr;
   gap: 8px;
 }
 
 .match-tile {
-  min-height: 52px;
+  min-height: 58px;
   padding: 8px 10px;
   border-radius: 12px;
   border: 1.5px solid var(--border);
