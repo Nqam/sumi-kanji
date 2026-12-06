@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BarChart3, BookOpen, Settings, Shuffle } from 'lucide-react';
+import { BarChart3, BookOpen, RefreshCw, Settings, Shuffle } from 'lucide-react';
 import {
   createEmptyBackup,
   type BackupPayload,
@@ -76,6 +76,7 @@ export function App() {
     title: string;
   } | null>(null);
   const [backupPromptDismissed, setBackupPromptDismissed] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   // Theme, Kanji Font, and Font Scale application
   useEffect(() => {
@@ -275,6 +276,29 @@ export function App() {
     });
   };
 
+  const handleRefreshApp = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      const resp = await fetch(`${import.meta.env.BASE_URL}index.html?t=${Date.now()}`, {
+        cache: 'no-store',
+      });
+      if (resp.ok) {
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.unregister()));
+        }
+      }
+    } catch {
+      // Offline or network error: keep existing cache and fall through to reload
+    }
+    window.location.reload();
+  };
+
   if (activeSession) {
     return (
       <>
@@ -333,6 +357,16 @@ export function App() {
               Диск ✓
             </span>
           )}
+          <button
+            type="button"
+            className="header-icon-btn"
+            onClick={() => void handleRefreshApp()}
+            disabled={refreshing}
+            aria-label="Обновить приложение"
+            title="Обновить приложение"
+          >
+            <RefreshCw size={16} className={refreshing ? 'spin' : undefined} />
+          </button>
         </div>
       </header>
 

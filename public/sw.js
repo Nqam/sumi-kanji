@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sumi-kanji-v15';
+const CACHE_NAME = 'sumi-kanji-v16';
 const BASE = '/sumi-kanji/';
 
 self.addEventListener('install', (event) => {
@@ -68,7 +68,7 @@ self.addEventListener('fetch', (event) => {
 
   // Network-first for HTML shell, fallback to cache when offline
   event.respondWith(
-    fetch(request)
+    fetch(request, { cache: 'no-cache' })
       .then((resp) => {
         if (resp.ok && url.pathname.startsWith(BASE)) {
           const copy = resp.clone();
