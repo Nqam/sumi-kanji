@@ -946,3 +946,227 @@ button {
   color: var(--warn);
   border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
 }
+
+/* Flash bar for Вспышка памяти */
+.flash-bar-track {
+  height: 4px;
+  border-radius: 99px;
+  background: var(--surface-muted);
+  overflow: hidden;
+}
+
+.flash-bar-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+  animation: flash-shrink 2s linear forwards;
+}
+
+@keyframes flash-shrink {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* Stroke order quiz */
+.stroke-order-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.stroke-order-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+/* Match pairs */
+.match-columns {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 10px;
+}
+
+.match-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.match-tile {
+  min-height: 52px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  transition: border-color 0.14s ease, background-color 0.14s ease, opacity 0.16s ease, transform 0.1s ease;
+}
+
+.match-tile-kanji {
+  font-size: 26px;
+  font-weight: 500;
+}
+
+.match-tile-meaning {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-transform: capitalize;
+}
+
+.match-tile.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.match-tile.matched {
+  border-color: var(--success);
+  background: var(--success-soft);
+  color: var(--success);
+  opacity: 0.55;
+  cursor: default;
+}
+
+.match-tile.wrong {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  animation: shake-x 0.34s ease;
+}
+
+@keyframes shake-x {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+
+/* Memory 3x4 grid */
+.memory-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.memory-card {
+  aspect-ratio: 1 / 1.05;
+  perspective: 700px;
+  border-radius: 12px;
+}
+
+.memory-card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.28s ease;
+}
+
+.memory-card.open .memory-card-inner {
+  transform: rotateY(180deg);
+}
+
+.memory-card-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  text-align: center;
+}
+
+.memory-card-back {
+  background: var(--surface-muted);
+}
+
+.memory-card-front {
+  background: var(--surface);
+  transform: rotateY(180deg);
+}
+
+.memory-card.matched .memory-card-front {
+  border-color: var(--success);
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+/* Sharp Eye 3x3 grid */
+.sharp-eye-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.sharp-eye-cell {
+  min-height: 76px;
+}
+
+/* Blitz header */
+.blitz-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+}
+
+.combo-pill {
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-weight: 700;
+}
+
+/* Mini-games launcher grid */
+.minigames-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+@media (min-width: 700px) {
+  .minigames-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .memory-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+.minigame-card {
+  padding: 12px;
+  background: var(--surface-muted);
+  border-color: var(--border);
+}
+
+.minigame-card:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.minigame-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}

@@ -137,6 +137,10 @@ export function mergeBackups(primary: BackupPayload, secondary: BackupPayload): 
       totalLessons: Math.max(baseStats.totalLessons, totalLessons),
       daily: mergedDaily,
       bestStreak: Math.max(primary.stats.bestStreak, secondary.stats.bestStreak),
+      blitzBestScore: Math.max(
+        primary.stats.blitzBestScore ?? 0,
+        secondary.stats.blitzBestScore ?? 0
+      ),
     },
     progress: mergedProgress,
   };

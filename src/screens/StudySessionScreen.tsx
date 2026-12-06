@@ -9,9 +9,23 @@ import { formatStrokes } from '../lib/formatRu';
 import { ExampleWordsList } from '../components/ExampleWordsList';
 import { StrokePlayer } from '../components/StrokePlayer';
 import { KanjiCanvas } from '../components/KanjiCanvas';
+import { StepByStepCanvas } from '../components/StepByStepCanvas';
+import { StrokeOrderQuizCard } from '../components/StrokeOrderQuizCard';
+import { MatchPairsCard } from '../components/MatchPairsCard';
 
 const EMPTY_PATHS: string[] = [];
 const EMPTY_EXAMPLES: KanjiExample[] = [];
+
+function pickWordExampleForKanji(
+  kanjiChar: string,
+  examples: KanjiExample[]
+): { maskedWord: string; example: KanjiExample } | null {
+  const compound = examples.find((ex) => ex.w.includes(kanjiChar) && ex.w.length >= 2);
+  const chosen = compound || examples.find((ex) => ex.w.includes(kanjiChar));
+  if (!chosen) return null;
+  const maskedWord = chosen.w.split(kanjiChar).join('＿');
+  return { maskedWord, example: chosen };
+}
 
 interface StudySessionScreenProps {
   session: StudySession;
@@ -149,7 +163,18 @@ export function StudySessionScreen({
     onMarkKnown(targetChar);
 
     // Filter out remaining steps for this kanji after current index
-    const remaining = steps.slice(index + 1).filter((s) => s.kanji.k !== targetChar);
+    const remaining = steps
+      .slice(index + 1)
+      .map((s) => {
+        if (s.type === 'match_pairs' && s.matchKanjiList) {
+          return { ...s, matchKanjiList: s.matchKanjiList.filter((k) => k.k !== targetChar) };
+        }
+        return s;
+      })
+      .filter((s) => {
+        if (s.type === 'match_pairs') return (s.matchKanjiList?.length ?? 0) >= 2;
+        return s.kanji.k !== targetChar;
+      });
     const updated = [...steps.slice(0, index + 1), ...remaining];
     setSteps(updated);
     setSelectedChoice(null);
@@ -183,6 +208,59 @@ export function StudySessionScreen({
         void advance();
       }, 650);
     }
+  };
+
+  const handleReadingSelect = (reading: string) => {
+    if (!currentStep || selectedChoice !== null) return;
+    const isCorrect = reading === currentStep.correctReading;
+    setSelectedChoice(reading);
+    setChoiceCorrect(isCorrect);
+
+    if (!scoredStepIdsRef.current.has(currentStep.id)) {
+      scoredStepIdsRef.current.add(currentStep.id);
+      setTasksDone((d) => d + 1);
+      if (isCorrect) setTasksCorrect((c) => c + 1);
+      else enqueueRetryIfNeeded(currentStep);
+
+      onRecordResult(currentStep.kanji.k, 'quiz', isCorrect);
+    }
+
+    if (isCorrect && settings.autoAdvanceChoice) {
+      autoAdvanceTimerRef.current = window.setTimeout(() => {
+        void advance();
+      }, 650);
+    }
+  };
+
+  const handleStrokeOrderAnswer = (isCorrect: boolean) => {
+    if (!currentStep || selectedChoice !== null) return;
+    setSelectedChoice(isCorrect ? 'ok' : 'bad');
+    setChoiceCorrect(isCorrect);
+
+    if (!scoredStepIdsRef.current.has(currentStep.id)) {
+      scoredStepIdsRef.current.add(currentStep.id);
+      setTasksDone((d) => d + 1);
+      if (isCorrect) setTasksCorrect((c) => c + 1);
+      else enqueueRetryIfNeeded(currentStep);
+
+      onRecordResult(currentStep.kanji.k, 'quiz', isCorrect);
+    }
+
+    if (isCorrect && settings.autoAdvanceChoice) {
+      autoAdvanceTimerRef.current = window.setTimeout(() => {
+        void advance();
+      }, 750);
+    }
+  };
+
+  const handleMatchPairsComplete = (stats: { total: number; mistakes: number }) => {
+    if (!currentStep || scoredStepIdsRef.current.has(currentStep.id)) return;
+    scoredStepIdsRef.current.add(currentStep.id);
+    const passed = stats.mistakes <= 2;
+    setTasksDone((d) => d + 1);
+    if (passed) setTasksCorrect((c) => c + 1);
+    const list = currentStep.matchKanjiList || session.kanjiList;
+    list.forEach((item) => onRecordResult(item.k, 'quiz', passed));
   };
 
   const handleDrawVerified = (res: StrokeVerifyResult) => {
@@ -319,6 +397,24 @@ export function StudySessionScreen({
   const kanji = currentStep.kanji;
   const expectedPaths = strokesMap[kanji.k] ?? EMPTY_PATHS;
   const kanjiExamples = examplesMap[kanji.k] ?? EMPTY_EXAMPLES;
+  const wordGapInfo = pickWordExampleForKanji(kanji.k, kanjiExamples);
+
+  const isKanjiChoice =
+    currentStep.type === 'choice_meaning_to_kanji' ||
+    currentStep.type === 'choice_kanji_to_meaning' ||
+    currentStep.type === 'choice_word_gap';
+
+  const isStandardDraw =
+    currentStep.type === 'draw_guided' ||
+    currentStep.type === 'draw_complete' ||
+    currentStep.type === 'draw_flash' ||
+    currentStep.type === 'draw_in_word' ||
+    currentStep.type === 'draw_recall';
+
+  const prefilledCount =
+    currentStep.type === 'draw_complete' && expectedPaths.length >= 3
+      ? Math.max(1, Math.min(expectedPaths.length - 1, Math.floor(expectedPaths.length * 0.55)))
+      : 0;
 
   return (
     <div className="session-shell">
@@ -408,17 +504,31 @@ export function StudySessionScreen({
         </div>
       )}
 
-      {(currentStep.type === 'choice_meaning_to_kanji' ||
-        currentStep.type === 'choice_kanji_to_meaning') && (
+      {isKanjiChoice && (
         <div className="session-split">
           <div className="card" style={{ textAlign: 'center', padding: '22px 16px' }}>
             <div className="small muted" style={{ marginBottom: 8 }}>
               {currentStep.type === 'choice_meaning_to_kanji'
                 ? 'Выберите иероглиф по значению'
-                : 'Выберите правильное значение'}
+                : currentStep.type === 'choice_word_gap'
+                  ? 'Вставьте пропущенный кандзи в слово'
+                  : 'Выберите правильное значение'}
             </div>
 
-            {currentStep.type === 'choice_meaning_to_kanji' ? (
+            {currentStep.type === 'choice_word_gap' && wordGapInfo ? (
+              <div>
+                <div className="jp" style={{ fontSize: 42, fontWeight: 600, letterSpacing: '0.06em' }}>
+                  {wordGapInfo.maskedWord}
+                </div>
+                <div className="jp small muted" style={{ marginTop: 6 }}>
+                  {wordGapInfo.example.r}
+                </div>
+                <div style={{ fontSize: 16, fontWeight: 600, marginTop: 4 }}>
+                  {wordGapInfo.example.ru}
+                </div>
+              </div>
+            ) : currentStep.type === 'choice_meaning_to_kanji' ||
+              currentStep.type === 'choice_word_gap' ? (
               <div style={{ fontSize: 22, fontWeight: 700, textTransform: 'capitalize' }}>
                 {kanji.ru.slice(0, 3).join(', ')}
               </div>
@@ -464,13 +574,13 @@ export function StudySessionScreen({
                     disabled={selectedChoice !== null}
                     onClick={() => handleChoiceSelect(opt)}
                   >
-                    {currentStep.type === 'choice_meaning_to_kanji' ? (
-                      <span className="jp" style={{ fontSize: 38, fontWeight: 500 }}>
-                        {opt.k}
-                      </span>
-                    ) : (
+                    {currentStep.type === 'choice_kanji_to_meaning' ? (
                       <span style={{ fontSize: 14.5, fontWeight: 600, textTransform: 'capitalize' }}>
                         {opt.ru.slice(0, 2).join(', ')}
+                      </span>
+                    ) : (
+                      <span className="jp" style={{ fontSize: 38, fontWeight: 500 }}>
+                        {opt.k}
                       </span>
                     )}
                   </button>
@@ -494,14 +604,109 @@ export function StudySessionScreen({
         </div>
       )}
 
-      {(currentStep.type === 'draw_guided' || currentStep.type === 'draw_recall') && (
+      {currentStep.type === 'choice_reading' && (
+        <div className="session-split">
+          <div className="card" style={{ textAlign: 'center', padding: '22px 16px' }}>
+            <div className="small muted" style={{ marginBottom: 8 }}>
+              Угадайте чтение иероглифа
+            </div>
+            <div className="jp" style={{ fontSize: 64, fontWeight: 500, lineHeight: 1.15 }}>
+              {kanji.k}
+            </div>
+            <div style={{ fontSize: 16, fontWeight: 600, marginTop: 8, textTransform: 'capitalize' }}>
+              {kanji.ru.slice(0, 2).join(', ')}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="choice-grid">
+              {(currentStep.readingOptions || []).map((reading) => {
+                const isSelected = selectedChoice === reading;
+                const isTarget = reading === currentStep.correctReading;
+                let cls = 'choice-btn';
+                if (selectedChoice !== null) {
+                  if (isTarget) cls += ' correct';
+                  else if (isSelected) cls += ' wrong';
+                }
+                return (
+                  <button
+                    key={reading}
+                    type="button"
+                    className={cls}
+                    disabled={selectedChoice !== null}
+                    onClick={() => handleReadingSelect(reading)}
+                  >
+                    <span className="jp" style={{ fontSize: 22, fontWeight: 600 }}>
+                      {reading}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ minHeight: 48 }}>
+              {selectedChoice !== null && (
+                <button
+                  type="button"
+                  className={`btn btn-full ${choiceCorrect ? 'btn-success' : 'btn-primary'}`}
+                  onClick={advance}
+                >
+                  <Check size={17} />
+                  <span>Далее</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {currentStep.type === 'choice_stroke_order' && (
+        <div className="session-split">
+          <div className="card" style={{ textAlign: 'center', padding: '18px 16px' }}>
+            <div className="small muted" style={{ marginBottom: 6 }}>
+              Какая черта рисуется следующей?
+            </div>
+            <div style={{ fontSize: 19, fontWeight: 700, textTransform: 'capitalize' }}>
+              {kanji.ru.slice(0, 2).join(', ')}
+            </div>
+            <div className="small muted" style={{ marginTop: 4 }}>
+              Нажмите на нужную черту или выберите её номер
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {loadingStrokes || expectedPaths.length < 3 ? (
+              <div className="card muted" style={{ textAlign: 'center', padding: 32 }}>
+                Загрузка черт...
+              </div>
+            ) : (
+              <StrokeOrderQuizCard
+                key={currentStep.id}
+                expectedPaths={expectedPaths}
+                hapticsEnabled={settings.hapticsEnabled}
+                onAnswer={handleStrokeOrderAnswer}
+              />
+            )}
+            <div style={{ minHeight: 48 }}>
+              {selectedChoice !== null && (
+                <button
+                  type="button"
+                  className={`btn btn-full ${choiceCorrect ? 'btn-success' : 'btn-primary'}`}
+                  onClick={advance}
+                >
+                  <Check size={17} />
+                  <span>Далее</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {currentStep.type === 'draw_step_by_step' && (
         <div className="session-split">
           <div className="card" style={{ textAlign: 'center', padding: '14px 16px' }}>
-            <div className="small muted">
-              {currentStep.type === 'draw_guided'
-                ? 'Нарисуйте иероглиф (подсказка доступна)'
-                : 'Нарисуйте иероглиф по памяти'}
-            </div>
+            <div className="small muted">Черта за чертой — повторите порядок</div>
             <div style={{ fontSize: 20, fontWeight: 700, textTransform: 'capitalize', marginTop: 4 }}>
               {kanji.ru.slice(0, 3).join(', ')}
             </div>
@@ -517,18 +722,95 @@ export function StudySessionScreen({
               Загрузка черт...
             </div>
           ) : (
-            <KanjiCanvas
+            <StepByStepCanvas
               key={currentStep.id}
               expectedPaths={expectedPaths}
-              initialGhost={
-                currentStep.type === 'draw_guided' ? settings.showGhostInPractice : false
-              }
               showStrokeCountHint={settings.showStrokeCountHint}
               hapticsEnabled={settings.hapticsEnabled}
               onVerified={handleDrawVerified}
               onContinue={advance}
             />
           )}
+        </div>
+      )}
+
+      {isStandardDraw && (
+        <div className="session-split">
+          <div className="card" style={{ textAlign: 'center', padding: '14px 16px' }}>
+            <div className="small muted">
+              {currentStep.type === 'draw_guided'
+                ? 'Нарисуйте иероглиф (подсказка доступна)'
+                : currentStep.type === 'draw_complete'
+                  ? 'Дорисуйте недостающие черты иероглифа'
+                  : currentStep.type === 'draw_flash'
+                    ? 'Вспышка памяти: запомните и нарисуйте'
+                    : currentStep.type === 'draw_in_word'
+                      ? 'Впишите пропущенный иероглиф в слово'
+                      : 'Нарисуйте иероглиф по памяти'}
+            </div>
+            {currentStep.type === 'draw_in_word' && wordGapInfo ? (
+              <div style={{ marginTop: 6 }}>
+                <div className="jp" style={{ fontSize: 34, fontWeight: 600, letterSpacing: '0.06em' }}>
+                  {wordGapInfo.maskedWord}
+                </div>
+                <div className="jp small muted" style={{ marginTop: 2 }}>
+                  {wordGapInfo.example.r}
+                </div>
+                <div style={{ fontSize: 15, fontWeight: 600, marginTop: 2 }}>
+                  {wordGapInfo.example.ru}
+                </div>
+              </div>
+            ) : (
+              <>
+                <div style={{ fontSize: 20, fontWeight: 700, textTransform: 'capitalize', marginTop: 4 }}>
+                  {kanji.ru.slice(0, 3).join(', ')}
+                </div>
+                {settings.showReadingsInDraw && (kanji.on.length > 0 || kanji.kun.length > 0) && (
+                  <div className="jp small muted" style={{ marginTop: 4 }}>
+                    {[...kanji.on.slice(0, 2), ...kanji.kun.slice(0, 2)].join('・')}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {loadingStrokes ? (
+            <div className="card muted" style={{ textAlign: 'center', padding: 40 }}>
+              Загрузка черт...
+            </div>
+          ) : (
+            <KanjiCanvas
+              key={currentStep.id}
+              expectedPaths={expectedPaths}
+              initialGhost={
+                currentStep.type === 'draw_guided' ? settings.showGhostInPractice : false
+              }
+              prefilledCount={prefilledCount}
+              flashMode={currentStep.type === 'draw_flash'}
+              showStrokeCountHint={settings.showStrokeCountHint}
+              hapticsEnabled={settings.hapticsEnabled}
+              onVerified={handleDrawVerified}
+              onContinue={advance}
+            />
+          )}
+        </div>
+      )}
+
+      {currentStep.type === 'match_pairs' && (
+        <div className="card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ textAlign: 'center' }}>
+            <span className="pill">Финал урока</span>
+            <h3 style={{ margin: '8px 0 2px', fontSize: 17 }}>Соедините пары</h3>
+            <div className="small muted">Выберите иероглиф слева и его значение справа</div>
+          </div>
+          <MatchPairsCard
+            key={currentStep.id}
+            items={currentStep.matchKanjiList || session.kanjiList}
+            hapticsEnabled={settings.hapticsEnabled}
+            onComplete={handleMatchPairsComplete}
+            onContinue={advance}
+            continueLabel="Завершить урок"
+          />
         </div>
       )}
     </div>

@@ -166,3 +166,17 @@ export function recordLessonCompleted(payload: BackupPayload): BackupPayload {
     },
   };
 }
+
+export function recordBlitzBest(payload: BackupPayload, score: number): BackupPayload {
+  const prevBest = payload.stats.blitzBestScore ?? 0;
+  if (score <= prevBest) return payload;
+  const now = Date.now();
+  return {
+    ...payload,
+    updatedAt: now,
+    stats: {
+      ...payload.stats,
+      blitzBestScore: score,
+    },
+  };
+}

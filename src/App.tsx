@@ -5,6 +5,7 @@ import {
   type BackupPayload,
   type KanjiEntry,
   type KanjiStatus,
+  type MiniGameType,
   type SortMode,
   type UserSettings,
 } from './types/kanji';
@@ -16,6 +17,7 @@ import {
   type StudySession,
 } from './lib/sessionBuilder';
 import {
+  recordBlitzBest,
   recordLessonCompleted,
   recordTaskOutcome,
   setKanjiStatus,
@@ -37,6 +39,7 @@ import { loadSyncSnapshot } from './lib/storage';
 import { HomeScreen } from './screens/HomeScreen';
 import { GroupDetailScreen } from './screens/GroupDetailScreen';
 import { StudySessionScreen } from './screens/StudySessionScreen';
+import { MiniGameScreen } from './screens/MiniGameScreen';
 import { ReviewSetupScreen } from './screens/ReviewSetupScreen';
 import { StatsScreen } from './screens/StatsScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
@@ -67,6 +70,11 @@ export function App() {
   const [activeGroup, setActiveGroup] = useState<KanjiGroup | null>(null);
   const [selectedKanji, setSelectedKanji] = useState<KanjiEntry | null>(null);
   const [activeSession, setActiveSession] = useState<StudySession | null>(null);
+  const [activeMiniGame, setActiveMiniGame] = useState<{
+    type: MiniGameType;
+    pool: KanjiEntry[];
+    title: string;
+  } | null>(null);
   const [backupPromptDismissed, setBackupPromptDismissed] = useState(false);
 
   // Theme, Kanji Font, and Font Scale application
@@ -188,6 +196,17 @@ export function App() {
     [updateSyncPatch]
   );
 
+  const handleRecordBlitzBest = useCallback(
+    (score: number) => {
+      const next = recordBlitzBest(payloadRef.current, score);
+      if (next === payloadRef.current) return;
+      payloadRef.current = next;
+      setPayload(next);
+      void persistProgressChange(next, true, updateSyncPatch);
+    },
+    [updateSyncPatch]
+  );
+
   const handleGrantLocalFile = async (): Promise<string | null> => {
     const granted = await requestHandlePermission();
     if (!granted) return null;
@@ -239,7 +258,8 @@ export function App() {
       groupItems,
       allKanji,
       payloadRef.current.progress,
-      payloadRef.current.settings.lessonSize
+      payloadRef.current.settings.lessonSize,
+      payloadRef.current.settings
     );
     setActiveGroup(group);
     setActiveSession(session);
@@ -268,6 +288,25 @@ export function App() {
           onCompleteSession={handleCompleteSession}
           onClose={() => setActiveSession(null)}
           onNextLesson={activeGroup ? () => startLessonForGroup(activeGroup) : undefined}
+        />
+      </>
+    );
+  }
+
+  if (activeMiniGame) {
+    return (
+      <>
+        <PhoneLandscapeLock />
+        <MiniGameScreen
+          gameType={activeMiniGame.type}
+          pool={activeMiniGame.pool}
+          allKanji={allKanji}
+          title={activeMiniGame.title}
+          blitzBestScore={payload.stats.blitzBestScore ?? 0}
+          settings={payload.settings}
+          onRecordResult={handleRecordTask}
+          onRecordBlitzBest={handleRecordBlitzBest}
+          onClose={() => setActiveMiniGame(null)}
         />
       </>
     );
@@ -342,6 +381,7 @@ export function App() {
                 allKanji={allKanji}
                 progress={payload.progress}
                 settings={payload.settings}
+                blitzBestScore={payload.stats.blitzBestScore ?? 0}
                 onUpdateSettings={handleUpdateSettings}
                 onStartReview={(pool, title) => {
                   const session = buildReviewSession(
@@ -352,6 +392,9 @@ export function App() {
                     title
                   );
                   setActiveSession(session);
+                }}
+                onStartMiniGame={(type, pool, title) => {
+                  setActiveMiniGame({ type, pool, title });
                 }}
               />
             )}

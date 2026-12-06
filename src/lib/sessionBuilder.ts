@@ -4,8 +4,16 @@ export type SessionStepType =
   | 'intro'
   | 'choice_meaning_to_kanji'
   | 'choice_kanji_to_meaning'
+  | 'choice_word_gap'
+  | 'choice_reading'
+  | 'choice_stroke_order'
+  | 'draw_step_by_step'
   | 'draw_guided'
-  | 'draw_recall';
+  | 'draw_complete'
+  | 'draw_flash'
+  | 'draw_in_word'
+  | 'draw_recall'
+  | 'match_pairs';
 
 export interface SessionStep {
   id: string;
@@ -13,6 +21,11 @@ export interface SessionStep {
   kanji: KanjiEntry;
   /** Option kanji entries for choice questions */
   options?: KanjiEntry[];
+  /** Reading strings for choice_reading */
+  readingOptions?: string[];
+  correctReading?: string;
+  /** Kanji list for match_pairs */
+  matchKanjiList?: KanjiEntry[];
   /** Whether this step is a retry of a previously missed step */
   isRetry?: boolean;
 }
@@ -94,6 +107,124 @@ function makeChoiceOptions(target: KanjiEntry, allKanji: KanjiEntry[]): KanjiEnt
   return shuffle([target, ...distractors]);
 }
 
+export function formatKanjiReading(k: KanjiEntry): string {
+  const raw = k.kun[0] || k.on[0] || '';
+  return raw.replace(/^-|-$/g, '').trim();
+}
+
+export function buildReadingQuestion(
+  target: KanjiEntry,
+  allKanji: KanjiEntry[]
+): { correctReading: string; readingOptions: string[] } | null {
+  const correctReading = formatKanjiReading(target);
+  if (!correctReading) return null;
+
+  const targetAll = new Set(
+    [...target.on, ...target.kun].map((r) => r.replace(/^-|-$/g, '').trim())
+  );
+  const used = new Set<string>([correctReading]);
+  const distractors: string[] = [];
+
+  const sameBucket = shuffle(
+    allKanji.filter(
+      (c) => c.k !== target.k && (c.g === target.g || (target.j !== null && c.j === target.j))
+    )
+  );
+  const rest = shuffle(allKanji.filter((c) => c.k !== target.k));
+
+  for (const cand of [...sameBucket, ...rest]) {
+    const r = formatKanjiReading(cand);
+    if (!r || used.has(r) || targetAll.has(r)) continue;
+    used.add(r);
+    distractors.push(r);
+    if (distractors.length === 3) break;
+  }
+
+  if (distractors.length === 0) return null;
+  return {
+    correctReading,
+    readingOptions: shuffle([correctReading, ...distractors]),
+  };
+}
+
+/**
+ * Pick visually/structurally similar kanji distractors for the "Зоркий глаз" mini-game.
+ */
+export function pickSimilarKanji(
+  target: KanjiEntry,
+  allKanji: KanjiEntry[],
+  count = 8
+): KanjiEntry[] {
+  const targetMeaning = formatPrimaryMeaning(target).toLowerCase();
+  const candidates = allKanji.filter(
+    (c) => c.k !== target.k && formatPrimaryMeaning(c).toLowerCase() !== targetMeaning
+  );
+
+  const exactStrokes = shuffle(candidates.filter((c) => c.s === target.s));
+  const nearStrokes = shuffle(
+    candidates.filter((c) => c.s !== target.s && Math.abs(c.s - target.s) <= 2)
+  );
+  const rest = shuffle(candidates.filter((c) => Math.abs(c.s - target.s) > 2));
+
+  const picked: KanjiEntry[] = [];
+  const used = new Set<string>([target.k]);
+  for (const item of [...exactStrokes, ...nearStrokes, ...rest]) {
+    if (used.has(item.k)) continue;
+    used.add(item.k);
+    picked.push(item);
+    if (picked.length === count) break;
+  }
+  return picked;
+}
+
+function makeChoiceStep(
+  id: string,
+  type:
+    | 'choice_meaning_to_kanji'
+    | 'choice_kanji_to_meaning'
+    | 'choice_word_gap'
+    | 'choice_reading'
+    | 'choice_stroke_order',
+  kanji: KanjiEntry,
+  allKanji: KanjiEntry[]
+): SessionStep {
+  if (type === 'choice_reading') {
+    const q = buildReadingQuestion(kanji, allKanji);
+    if (q) {
+      return {
+        id,
+        type: 'choice_reading',
+        kanji,
+        readingOptions: q.readingOptions,
+        correctReading: q.correctReading,
+      };
+    }
+    return {
+      id,
+      type: 'choice_meaning_to_kanji',
+      kanji,
+      options: makeChoiceOptions(kanji, allKanji),
+    };
+  }
+  if (type === 'choice_stroke_order') {
+    if (kanji.s >= 3) {
+      return { id, type: 'choice_stroke_order', kanji };
+    }
+    return {
+      id,
+      type: 'choice_meaning_to_kanji',
+      kanji,
+      options: makeChoiceOptions(kanji, allKanji),
+    };
+  }
+  return {
+    id,
+    type,
+    kanji,
+    options: makeChoiceOptions(kanji, allKanji),
+  };
+}
+
 /**
  * Build a Kanji Study-style alternating lesson session for a group.
  * Skips `'known'` and `'mastered'` kanji unless all kanji in the group are already completed.
@@ -103,8 +234,32 @@ export function buildLessonSession(
   groupKanji: KanjiEntry[],
   allKanji: KanjiEntry[],
   progress: Record<string, KanjiProgress>,
-  lessonSize = 5
+  lessonSize = 5,
+  lessonPrefs?: Partial<
+    Pick<
+      UserSettings,
+      | 'lessonIncludeStepByStep'
+      | 'lessonIncludeComplete'
+      | 'lessonIncludeFlash'
+      | 'lessonIncludeDrawInWord'
+      | 'lessonIncludeWordGap'
+      | 'lessonIncludeReading'
+      | 'lessonIncludeStrokeOrder'
+      | 'lessonIncludeMatchPairs'
+    >
+  >
 ): StudySession {
+  const prefs = {
+    lessonIncludeStepByStep: lessonPrefs?.lessonIncludeStepByStep ?? true,
+    lessonIncludeComplete: lessonPrefs?.lessonIncludeComplete ?? true,
+    lessonIncludeFlash: lessonPrefs?.lessonIncludeFlash ?? true,
+    lessonIncludeDrawInWord: lessonPrefs?.lessonIncludeDrawInWord ?? true,
+    lessonIncludeWordGap: lessonPrefs?.lessonIncludeWordGap ?? true,
+    lessonIncludeReading: lessonPrefs?.lessonIncludeReading ?? true,
+    lessonIncludeStrokeOrder: lessonPrefs?.lessonIncludeStrokeOrder ?? true,
+    lessonIncludeMatchPairs: lessonPrefs?.lessonIncludeMatchPairs ?? true,
+  };
+
   const uncompleted = groupKanji.filter((k) => {
     const st = progress[k.k]?.status ?? 'new';
     return st === 'new' || st === 'learning';
@@ -135,35 +290,67 @@ export function buildLessonSession(
     });
   }
 
-  // 2. Round 1: Strictly alternate Choice (meaning -> kanji) and Guided Drawing
+  // 2. Round 1: Strictly alternate Choice and Guided / Step-by-step Drawing
   const round1Order = shuffle(selected);
-  for (const kanji of round1Order) {
-    steps.push({
-      id: `step-${seq++}`,
-      type: 'choice_meaning_to_kanji',
-      kanji,
-      options: makeChoiceOptions(kanji, allKanji),
-    });
-    steps.push({
-      id: `step-${seq++}`,
-      type: 'draw_guided',
-      kanji,
-    });
-  }
+  const r1ChoicePool: Array<
+    'choice_meaning_to_kanji' | 'choice_reading' | 'choice_stroke_order'
+  > = ['choice_meaning_to_kanji'];
+  if (prefs.lessonIncludeReading) r1ChoicePool.push('choice_reading');
+  if (prefs.lessonIncludeStrokeOrder) r1ChoicePool.push('choice_stroke_order');
 
-  // 3. Round 2: Strictly alternate Choice (kanji -> meaning) and Recall Drawing
-  const round2Order = shuffle(selected);
-  for (const kanji of round2Order) {
+  round1Order.forEach((kanji, idx) => {
+    const choiceType =
+      idx === 0 ? 'choice_meaning_to_kanji' : r1ChoicePool[idx % r1ChoicePool.length];
+    steps.push(makeChoiceStep(`step-${seq++}`, choiceType, kanji, allKanji));
+
+    const drawType: SessionStepType =
+      prefs.lessonIncludeStepByStep && kanji.s >= 2 ? 'draw_step_by_step' : 'draw_guided';
     steps.push({
       id: `step-${seq++}`,
-      type: 'choice_kanji_to_meaning',
+      type: drawType,
       kanji,
-      options: makeChoiceOptions(kanji, allKanji),
     });
+  });
+
+  // 3. Round 2: Strictly alternate Context/Recall Choice and Memory Drawing
+  const round2Order = shuffle(selected);
+  const r2ChoicePool: Array<
+    'choice_kanji_to_meaning' | 'choice_word_gap' | 'choice_reading' | 'choice_stroke_order'
+  > = ['choice_kanji_to_meaning'];
+  if (prefs.lessonIncludeWordGap) r2ChoicePool.unshift('choice_word_gap');
+  if (prefs.lessonIncludeReading) r2ChoicePool.push('choice_reading');
+  if (prefs.lessonIncludeStrokeOrder) r2ChoicePool.push('choice_stroke_order');
+
+  const r2DrawPool: Array<
+    'draw_complete' | 'draw_flash' | 'draw_in_word' | 'draw_recall'
+  > = [];
+  if (prefs.lessonIncludeComplete) r2DrawPool.push('draw_complete');
+  if (prefs.lessonIncludeFlash) r2DrawPool.push('draw_flash');
+  if (prefs.lessonIncludeDrawInWord) r2DrawPool.push('draw_in_word');
+  r2DrawPool.push('draw_recall');
+
+  round2Order.forEach((kanji, idx) => {
+    const choiceType = r2ChoicePool[idx % r2ChoicePool.length];
+    steps.push(makeChoiceStep(`step-${seq++}`, choiceType, kanji, allKanji));
+
+    let drawType = r2DrawPool[idx % r2DrawPool.length];
+    if (drawType === 'draw_complete' && kanji.s < 3) {
+      drawType = prefs.lessonIncludeFlash ? 'draw_flash' : 'draw_recall';
+    }
     steps.push({
       id: `step-${seq++}`,
-      type: 'draw_recall',
+      type: drawType,
       kanji,
+    });
+  });
+
+  // 4. Finale: Match Pairs across the lesson's kanji
+  if (selected.length >= 3 && prefs.lessonIncludeMatchPairs) {
+    steps.push({
+      id: `step-${seq++}`,
+      type: 'match_pairs',
+      kanji: selected[0],
+      matchKanjiList: selected,
     });
   }
 
@@ -208,33 +395,54 @@ export function buildReviewSession(
   const steps: SessionStep[] = [];
   let seq = 0;
 
+  const reviewChoices: Array<
+    | 'choice_meaning_to_kanji'
+    | 'choice_kanji_to_meaning'
+    | 'choice_word_gap'
+    | 'choice_reading'
+    | 'choice_stroke_order'
+  > = [
+    'choice_meaning_to_kanji',
+    'choice_kanji_to_meaning',
+    'choice_word_gap',
+    'choice_reading',
+    'choice_stroke_order',
+  ];
+  const reviewDraws: Array<'draw_recall' | 'draw_complete' | 'draw_flash' | 'draw_in_word'> = [
+    'draw_recall',
+    'draw_complete',
+    'draw_flash',
+    'draw_in_word',
+  ];
+
   selected.forEach((kanji, idx) => {
+    const pickDrawType = (dIdx: number): SessionStepType => {
+      const t = reviewDraws[dIdx % reviewDraws.length];
+      return t === 'draw_complete' && kanji.s < 3 ? 'draw_recall' : t;
+    };
+
     if (settings.reviewExerciseMode === 'draw') {
       steps.push({
         id: `rev-${seq++}`,
-        type: 'draw_recall',
+        type: pickDrawType(idx),
         kanji,
       });
     } else if (settings.reviewExerciseMode === 'choice') {
-      steps.push({
-        id: `rev-${seq++}`,
-        type: idx % 2 === 0 ? 'choice_meaning_to_kanji' : 'choice_kanji_to_meaning',
-        kanji,
-        options: makeChoiceOptions(kanji, allKanji),
-      });
+      steps.push(
+        makeChoiceStep(`rev-${seq++}`, reviewChoices[idx % reviewChoices.length], kanji, allKanji)
+      );
     } else {
       // Alternate between choice and drawing across the review session
       if (idx % 2 === 0) {
-        steps.push({
-          id: `rev-${seq++}`,
-          type: idx % 4 === 0 ? 'choice_meaning_to_kanji' : 'choice_kanji_to_meaning',
-          kanji,
-          options: makeChoiceOptions(kanji, allKanji),
-        });
+        const cIdx = Math.floor(idx / 2);
+        steps.push(
+          makeChoiceStep(`rev-${seq++}`, reviewChoices[cIdx % reviewChoices.length], kanji, allKanji)
+        );
       } else {
+        const dIdx = Math.floor(idx / 2);
         steps.push({
           id: `rev-${seq++}`,
-          type: 'draw_recall',
+          type: pickDrawType(dIdx),
           kanji,
         });
       }

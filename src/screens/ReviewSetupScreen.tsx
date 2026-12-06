@@ -1,22 +1,26 @@
 import { useMemo } from 'react';
-import { Shuffle } from 'lucide-react';
-import type { KanjiEntry, KanjiProgress, UserSettings } from '../types/kanji';
+import { Eye, Grid2X2, Link2, Shuffle, Timer } from 'lucide-react';
+import type { KanjiEntry, KanjiProgress, MiniGameType, UserSettings } from '../types/kanji';
 import { getGroupsForMode } from '../lib/groups';
 
 interface ReviewSetupScreenProps {
   allKanji: KanjiEntry[];
   progress: Record<string, KanjiProgress>;
   settings: UserSettings;
+  blitzBestScore: number;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
   onStartReview: (poolKanji: KanjiEntry[], title: string) => void;
+  onStartMiniGame: (gameType: MiniGameType, poolKanji: KanjiEntry[], title: string) => void;
 }
 
 export function ReviewSetupScreen({
   allKanji,
   progress,
   settings,
+  blitzBestScore,
   onUpdateSettings,
   onStartReview,
+  onStartMiniGame,
 }: ReviewSetupScreenProps) {
   const groups = getGroupsForMode(settings.sortMode);
   const scopeId =
@@ -199,6 +203,110 @@ export function ReviewSetupScreen({
             Отметьте иероглифы или включите «Новые иероглифы», чтобы собрать пул для повторения.
           </div>
         )}
+      </div>
+
+      {/* Mini-games section */}
+      <div className="card tablet-span-full" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="row-between">
+          <div>
+            <h3 style={{ margin: 0, fontSize: 16 }}>Мини-игры</h3>
+            <div className="small muted">Быстрые тренажёры на выбранном пуле кандзи</div>
+          </div>
+          {blitzBestScore > 0 && (
+            <span className="pill success">Рекорд блица: {blitzBestScore}</span>
+          )}
+        </div>
+
+        <div className="minigames-grid">
+          <button
+            type="button"
+            className="card card-interactive minigame-card"
+            disabled={eligiblePool.length < 3}
+            onClick={() => onStartMiniGame('pairs', eligiblePool, scopeTitle)}
+          >
+            <div className="row" style={{ gap: 10 }}>
+              <div className="minigame-icon">
+                <Link2 size={18} />
+              </div>
+              <div style={{ textAlign: 'left' }}>
+                <div style={{ fontWeight: 600, fontSize: 14 }}>Соедини пары</div>
+                <div className="small muted">
+                  {eligiblePool.length < 3 ? 'Нужно ≥3 кандзи' : 'Кандзи ↔ значение'}
+                </div>
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className="card card-interactive minigame-card"
+            disabled={eligiblePool.length < 4}
+            onClick={() => onStartMiniGame('memory', eligiblePool, scopeTitle)}
+          >
+            <div className="row" style={{ gap: 10 }}>
+              <div className="minigame-icon">
+                <Grid2X2 size={18} />
+              </div>
+              <div style={{ textAlign: 'left' }}>
+                <div style={{ fontWeight: 600, fontSize: 14 }}>Мемори</div>
+                <div className="small muted">
+                  {eligiblePool.length < 4 ? 'Нужно ≥4 кандзи' : 'Перевёрнутые карточки'}
+                </div>
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className="card card-interactive minigame-card"
+            disabled={eligiblePool.length < 1}
+            onClick={() => onStartMiniGame('sharp_eye', eligiblePool, scopeTitle)}
+          >
+            <div className="row" style={{ gap: 10 }}>
+              <div className="minigame-icon">
+                <Eye size={18} />
+              </div>
+              <div style={{ textAlign: 'left' }}>
+                <div style={{ fontWeight: 600, fontSize: 14 }}>Зоркий глаз</div>
+                <div className="small muted">
+                  {eligiblePool.length < 1 ? 'Нужен ≥1 кандзи' : 'Найди среди похожих'}
+                </div>
+              </div>
+            </div>
+          </button>
+
+          <div className="card minigame-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className="row" style={{ gap: 10 }}>
+              <div className="minigame-icon">
+                <Timer size={18} />
+              </div>
+              <div style={{ textAlign: 'left' }}>
+                <div style={{ fontWeight: 600, fontSize: 14 }}>Кандзи-блиц 60с</div>
+                <div className="small muted">На время и комбо-серию</div>
+              </div>
+            </div>
+            <div className="row" style={{ gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ flex: 1 }}
+                disabled={eligiblePool.length < 4}
+                onClick={() => onStartMiniGame('blitz_choice', eligiblePool, scopeTitle)}
+              >
+                Выбор
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ flex: 1 }}
+                disabled={eligiblePool.length < 1}
+                onClick={() => onStartMiniGame('blitz_draw', eligiblePool, scopeTitle)}
+              >
+                Рисование
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
       </div>
     </>

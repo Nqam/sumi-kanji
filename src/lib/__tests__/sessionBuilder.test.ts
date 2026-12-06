@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { KanjiEntry, KanjiProgress } from '../../types/kanji';
-import { buildLessonSession, buildReviewSession } from '../sessionBuilder';
+import {
+  buildLessonSession,
+  buildReadingQuestion,
+  buildReviewSession,
+  pickSimilarKanji,
+} from '../sessionBuilder';
 
 const SAMPLE_KANJI: KanjiEntry[] = [
   { k: '一', g: 1, j: 5, s: 1, f: 2, ru: ['один'], en: ['one'], on: ['イチ'], kun: ['ひと'] },
@@ -36,8 +41,8 @@ describe('sessionBuilder', () => {
     expect(chars).not.toContain('二');
     expect(chars).toEqual(['三', '日', '月']);
 
-    // Verify practice steps after intros alternate between choice and draw
-    const practice = session.steps.filter((s) => s.type !== 'intro');
+    // Verify practice steps after intros (before optional match_pairs finale) alternate between choice and draw
+    const practice = session.steps.filter((s) => s.type !== 'intro' && s.type !== 'match_pairs');
     for (let i = 0; i < practice.length; i++) {
       if (i % 2 === 0) {
         expect(practice[i].type.startsWith('choice_')).toBe(true);
@@ -45,6 +50,7 @@ describe('sessionBuilder', () => {
         expect(practice[i].type.startsWith('draw_')).toBe(true);
       }
     }
+    expect(session.steps[session.steps.length - 1].type).toBe('match_pairs');
   });
 
   it('includes known kanji in random review when reviewIncludeKnown is true', () => {
@@ -95,5 +101,35 @@ describe('sessionBuilder', () => {
     const session = buildLessonSession('Тест', [pool[0]], pool, {}, 1);
     const choiceStep = session.steps.find((s) => s.type === 'choice_meaning_to_kanji');
     expect(choiceStep?.options?.map((o) => o.k)).not.toContain('習');
+  });
+
+  it('respects lesson exercise toggles and appends match_pairs finale', () => {
+    const session = buildLessonSession('1 класс', SAMPLE_KANJI, SAMPLE_KANJI, {}, 4, {
+      lessonIncludeStepByStep: false,
+      lessonIncludeComplete: false,
+      lessonIncludeFlash: false,
+      lessonIncludeDrawInWord: false,
+      lessonIncludeWordGap: false,
+      lessonIncludeReading: false,
+      lessonIncludeStrokeOrder: false,
+      lessonIncludeMatchPairs: true,
+    });
+    const types = new Set(session.steps.map((s) => s.type));
+    expect(types.has('draw_step_by_step')).toBe(false);
+    expect(types.has('draw_complete')).toBe(false);
+    expect(types.has('draw_flash')).toBe(false);
+    expect(types.has('choice_reading')).toBe(false);
+    expect(session.steps[session.steps.length - 1].type).toBe('match_pairs');
+  });
+
+  it('builds distinct reading options and similar kanji distractors', () => {
+    const rq = buildReadingQuestion(SAMPLE_KANJI[3], SAMPLE_KANJI);
+    expect(rq).not.toBeNull();
+    expect(rq!.readingOptions).toContain(rq!.correctReading);
+    expect(new Set(rq!.readingOptions).size).toBe(rq!.readingOptions.length);
+
+    const similar = pickSimilarKanji(SAMPLE_KANJI[3], SAMPLE_KANJI, 3);
+    expect(similar.length).toBe(3);
+    expect(similar.map((k) => k.k)).not.toContain('日');
   });
 });

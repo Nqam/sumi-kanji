@@ -53,6 +53,7 @@ export interface GlobalStats {
   currentStreak: number;
   bestStreak: number;
   lastStudyDate: string | null;
+  blitzBestScore?: number;
 }
 
 export interface UserSettings {
@@ -73,6 +74,14 @@ export interface UserSettings {
   reviewExerciseMode: 'alternate' | 'draw' | 'choice';
   reviewCount: number;
   reviewScopeId: string;
+  lessonIncludeStepByStep: boolean;
+  lessonIncludeComplete: boolean;
+  lessonIncludeFlash: boolean;
+  lessonIncludeDrawInWord: boolean;
+  lessonIncludeWordGap: boolean;
+  lessonIncludeReading: boolean;
+  lessonIncludeStrokeOrder: boolean;
+  lessonIncludeMatchPairs: boolean;
   googleClientId: string;
   driveFolderId: string;
   driveFolderName: string;
@@ -105,6 +114,8 @@ export interface Point {
   y: number;
 }
 
+export type MiniGameType = 'pairs' | 'memory' | 'sharp_eye' | 'blitz_choice' | 'blitz_draw';
+
 export const DEFAULT_SETTINGS: UserSettings = {
   sortMode: 'grade',
   lessonSize: 5,
@@ -123,6 +134,14 @@ export const DEFAULT_SETTINGS: UserSettings = {
   reviewExerciseMode: 'alternate',
   reviewCount: 10,
   reviewScopeId: 'all',
+  lessonIncludeStepByStep: true,
+  lessonIncludeComplete: true,
+  lessonIncludeFlash: true,
+  lessonIncludeDrawInWord: true,
+  lessonIncludeWordGap: true,
+  lessonIncludeReading: true,
+  lessonIncludeStrokeOrder: true,
+  lessonIncludeMatchPairs: true,
   googleClientId: '',
   driveFolderId: 'root',
   driveFolderName: 'Мой диск',
@@ -143,6 +162,7 @@ export const DEFAULT_STATS: GlobalStats = {
   currentStreak: 0,
   bestStreak: 0,
   lastStudyDate: null,
+  blitzBestScore: 0,
 };
 
 export function createEmptyBackup(now = 0): BackupPayload {

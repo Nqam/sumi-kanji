@@ -322,3 +322,153 @@ export function verifyKanjiDrawing(
     feedback,
   };
 }
+
+/**
+ * Compute start, direction endpoint, and midpoint of a KanjiVG SVG path in 109x109 coordinates.
+ */
+export function getStrokeGuideInfo(d: string): {
+  start: Point;
+  dirEnd: Point;
+  mid: Point;
+} {
+  const pts = sampleSvgPath(d, 12);
+  if (pts.length === 0) {
+    const center = { x: VIEWBOX_CENTER, y: VIEWBOX_CENTER };
+    return { start: center, dirEnd: center, mid: center };
+  }
+  const start = pts[0];
+  const dirEnd = pts[Math.min(2, pts.length - 1)];
+  const mid = pts[Math.floor(pts.length / 2)];
+  return { start, dirEnd, mid };
+}
+
+/**
+ * Verify a single user-drawn stroke against one KanjiVG stroke in absolute 109x109 coordinates.
+ */
+export function verifySingleStroke(
+  drawnStroke: Point[],
+  expectedPath: string
+): { passed: boolean; score: number; feedback: string } {
+  if (drawnStroke.length === 0) {
+    return { passed: false, score: 0, feedback: 'Проведите черту по выделенной линии' };
+  }
+
+  const ref = sampleSvgPath(expectedPath, SAMPLE_POINTS);
+  const user = resamplePolyline(drawnStroke, SAMPLE_POINTS);
+  const score = scoreStrokePair(user, ref);
+
+  const refLen = polylineLength(ref);
+  const uDx = user[user.length - 1].x - user[0].x;
+  const uDy = user[user.length - 1].y - user[0].y;
+  const rDx = ref[ref.length - 1].x - ref[0].x;
+  const rDy = ref[ref.length - 1].y - ref[0].y;
+  const endCos = cosineSim(uDx, uDy, rDx, rDy);
+
+  const passed = score >= 52;
+  let feedback = 'Точно!';
+  if (!passed) {
+    if (refLen >= 9 && endCos < 0.1) {
+      feedback = 'Проверьте направление черты';
+    } else {
+      feedback = 'Проведите черту по выделенной линии';
+    }
+  }
+
+  return { passed, score, feedback };
+}
+
+/**
+ * Verify only the remaining strokes of a partially pre-filled kanji in absolute 109x109 coordinates.
+ */
+export function verifyPartialKanjiDrawing(
+  drawnStrokes: Point[][],
+  allExpectedPaths: string[],
+  prefilledCount: number
+): StrokeVerifyResult {
+  const remainingExpected = allExpectedPaths.slice(prefilledCount);
+  const expectedCount = remainingExpected.length;
+  const drawnCount = drawnStrokes.length;
+
+  if (expectedCount === 0) {
+    return {
+      passed: true,
+      strokeCountMatch: true,
+      orderMismatch: false,
+      drawnCount,
+      expectedCount: 0,
+      score: 100,
+      strokeResults: [],
+      feedback: 'Принято',
+    };
+  }
+
+  if (drawnCount === 0) {
+    return {
+      passed: false,
+      strokeCountMatch: false,
+      orderMismatch: false,
+      drawnCount: 0,
+      expectedCount,
+      score: 0,
+      strokeResults: [],
+      feedback: `Дорисуйте ещё ${formatStrokes(expectedCount)}`,
+    };
+  }
+
+  const refSampled = remainingExpected.map((d) => sampleSvgPath(d, SAMPLE_POINTS));
+  const userResampled = drawnStrokes.map((s) => resamplePolyline(s, SAMPLE_POINTS));
+
+  if (drawnCount !== expectedCount) {
+    const diff = expectedCount - drawnCount;
+    const feedback =
+      diff > 0
+        ? `Дорисовано ${drawnCount} из ${expectedCount} черт (не хватает ${diff})`
+        : `Лишние черты: ${drawnCount} вместо ${expectedCount}`;
+    const partialCount = Math.min(drawnCount, expectedCount);
+    const strokeResults: StrokeMatchDetail[] = userResampled.map((u, idx) => {
+      if (idx >= partialCount) return { index: idx, score: 20, status: 'bad' };
+      const sc = scoreStrokePair(u, refSampled[idx]);
+      return { index: idx, score: sc, status: gradeFromScore(sc) };
+    });
+    const avg =
+      strokeResults.reduce((acc, r) => acc + r.score, 0) / Math.max(1, strokeResults.length);
+    return {
+      passed: false,
+      strokeCountMatch: false,
+      orderMismatch: false,
+      drawnCount,
+      expectedCount,
+      score: Math.round(Math.min(45, avg * 0.55)),
+      strokeResults,
+      feedback,
+    };
+  }
+
+  const scores = userResampled.map((u, idx) => scoreStrokePair(u, refSampled[idx]));
+  const avg = Math.round(scores.reduce((a, b) => a + b, 0) / expectedCount);
+  const minScore = Math.min(...scores);
+  const passed = avg >= 52 && minScore >= 32;
+
+  const strokeResults: StrokeMatchDetail[] = scores.map((sc, index) => ({
+    index,
+    score: sc,
+    status: gradeFromScore(sc),
+  }));
+
+  const feedback = passed
+    ? avg >= 80
+      ? `Отлично! Дорисовано точно (${avg}%)`
+      : `Верно! Точность ${avg}%`
+    : `Попробуйте точнее (${avg}%). Сравните с недостающими чертами`;
+
+  return {
+    passed,
+    strokeCountMatch: true,
+    orderMismatch: false,
+    drawnCount,
+    expectedCount,
+    score: avg,
+    strokeResults,
+    feedback,
+  };
+}

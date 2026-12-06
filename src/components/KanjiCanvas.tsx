@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Eye, EyeOff, RotateCcw, Trash2, Undo2 } from 'lucide-react';
+import { Check, Eye, EyeOff, RotateCcw, Sparkles, Trash2, Undo2 } from 'lucide-react';
 import type { Point } from '../types/kanji';
-import { verifyKanjiDrawing, type StrokeVerifyResult } from '../lib/strokeMatcher';
+import {
+  verifyKanjiDrawing,
+  verifyPartialKanjiDrawing,
+  type StrokeVerifyResult,
+} from '../lib/strokeMatcher';
 
 interface KanjiCanvasProps {
   expectedPaths: string[];
   initialGhost?: boolean;
+  prefilledCount?: number;
+  flashMode?: boolean;
   showStrokeCountHint?: boolean;
   hapticsEnabled?: boolean;
   onVerified: (result: StrokeVerifyResult) => void;
@@ -18,6 +24,8 @@ const VIEWBOX = 109;
 export function KanjiCanvas({
   expectedPaths,
   initialGhost = false,
+  prefilledCount = 0,
+  flashMode = false,
   showStrokeCountHint = true,
   hapticsEnabled = true,
   onVerified,
@@ -28,10 +36,15 @@ export function KanjiCanvas({
   const strokesRef = useRef<Point[][]>([]);
   const currentStrokeRef = useRef<Point[] | null>(null);
   const activePointerId = useRef<number | null>(null);
+  const flashTimerRef = useRef<number | null>(null);
 
   const [strokeCount, setStrokeCount] = useState(0);
   const [showGhost, setShowGhost] = useState(initialGhost);
+  const [flashVisible, setFlashVisible] = useState(flashMode);
   const [result, setResult] = useState<StrokeVerifyResult | null>(null);
+
+  const safePrefilled = Math.max(0, Math.min(prefilledCount, Math.max(0, expectedPaths.length - 1)));
+  const remainingTarget = Math.max(0, expectedPaths.length - safePrefilled);
 
   // Reset when expectedPaths changes (new question)
   useEffect(() => {
@@ -41,7 +54,26 @@ export function KanjiCanvas({
     setStrokeCount(0);
     setResult(null);
     setShowGhost(initialGhost);
-  }, [expectedPaths, initialGhost]);
+    if (flashTimerRef.current !== null) {
+      window.clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = null;
+    }
+    if (flashMode) {
+      setFlashVisible(true);
+      flashTimerRef.current = window.setTimeout(() => {
+        setFlashVisible(false);
+        flashTimerRef.current = null;
+      }, 2000);
+    } else {
+      setFlashVisible(false);
+    }
+    return () => {
+      if (flashTimerRef.current !== null) {
+        window.clearTimeout(flashTimerRef.current);
+        flashTimerRef.current = null;
+      }
+    };
+  }, [expectedPaths, initialGhost, flashMode]);
 
   const redraw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -137,6 +169,13 @@ export function KanjiCanvas({
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (result) return;
     if (activePointerId.current !== null) return;
+    if (flashVisible) {
+      setFlashVisible(false);
+      if (flashTimerRef.current !== null) {
+        window.clearTimeout(flashTimerRef.current);
+        flashTimerRef.current = null;
+      }
+    }
     e.currentTarget.setPointerCapture(e.pointerId);
     activePointerId.current = e.pointerId;
     currentStrokeRef.current = [toViewBoxPoint(e)];
@@ -178,12 +217,26 @@ export function KanjiCanvas({
   };
 
   const handleCheck = () => {
-    const res = verifyKanjiDrawing(strokesRef.current, expectedPaths);
+    const res =
+      safePrefilled > 0
+        ? verifyPartialKanjiDrawing(strokesRef.current, expectedPaths, safePrefilled)
+        : verifyKanjiDrawing(strokesRef.current, expectedPaths);
     setResult(res);
     if (hapticsEnabled && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       navigator.vibrate(res.passed ? 14 : [20, 35, 20]);
     }
     onVerified(res);
+  };
+
+  const triggerPeek = () => {
+    if (flashTimerRef.current !== null) {
+      window.clearTimeout(flashTimerRef.current);
+    }
+    setFlashVisible(true);
+    flashTimerRef.current = window.setTimeout(() => {
+      setFlashVisible(false);
+      flashTimerRef.current = null;
+    }, 1000);
   };
 
   const showReference = showGhost || result !== null;
@@ -193,18 +246,36 @@ export function KanjiCanvas({
       {/* Stroke counter & hint bar */}
       <div className="row-between" style={{ padding: '0 4px' }}>
         <span className="pill">
-          Черт: {strokeCount}
-          {showStrokeCountHint ? ` / ${expectedPaths.length}` : ''}
+          {safePrefilled > 0 ? 'Дорисовать' : 'Черт'}: {strokeCount}
+          {showStrokeCountHint ? ` / ${safePrefilled > 0 ? remainingTarget : expectedPaths.length}` : ''}
         </span>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          onClick={() => setShowGhost((g) => !g)}
-        >
-          {showGhost ? <EyeOff size={15} /> : <Eye size={15} />}
-          <span>{showGhost ? 'Скрыть контур' : 'Подсказка'}</span>
-        </button>
+        {flashMode ? (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={triggerPeek}
+            disabled={flashVisible || result !== null}
+          >
+            <Sparkles size={15} />
+            <span>{flashVisible ? 'Запоминаем…' : 'Подсмотреть (1с)'}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setShowGhost((g) => !g)}
+          >
+            {showGhost ? <EyeOff size={15} /> : <Eye size={15} />}
+            <span>{showGhost ? 'Скрыть контур' : 'Подсказка'}</span>
+          </button>
+        )}
       </div>
+
+      {flashMode && flashVisible && (
+        <div className="flash-bar-track" aria-hidden="true">
+          <div className="flash-bar-fill" />
+        </div>
+      )}
 
       {/* Drawing box */}
       <div className="canvas-frame">
@@ -227,19 +298,23 @@ export function KanjiCanvas({
             strokeWidth="0.7"
             strokeDasharray="3 3"
           />
-          {showReference &&
-            expectedPaths.map((d, idx) => (
+          {expectedPaths.map((d, idx) => {
+            const isPrefilled = idx < safePrefilled;
+            const visible = isPrefilled || flashVisible || showReference;
+            if (!visible) return null;
+            return (
               <path
                 key={idx}
                 d={d}
                 fill="none"
-                stroke="var(--ink-tertiary)"
-                strokeOpacity={result ? 0.32 : 0.22}
+                stroke={isPrefilled ? 'var(--ink)' : flashVisible ? 'var(--accent)' : 'var(--ink-tertiary)'}
+                strokeOpacity={isPrefilled ? 0.88 : flashVisible ? 0.82 : result ? 0.32 : 0.22}
                 strokeWidth="4.2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
-            ))}
+            );
+          })}
         </svg>
 
         <canvas

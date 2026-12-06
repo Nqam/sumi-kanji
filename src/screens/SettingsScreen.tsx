@@ -483,6 +483,77 @@ export function SettingsScreen({
         />
       </div>
 
+      {/* 2b. Lesson Exercise Types */}
+      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div>
+          <h3 style={{ margin: 0, fontSize: 15 }}>Типы заданий в уроках</h3>
+          <div className="small muted">Настройте, какие упражнения включать в уроки</div>
+        </div>
+
+        <ToggleRow
+          title="Черта за чертой"
+          subtitle="Пошаговое рисование каждой черты с подсказкой старта"
+          checked={s.lessonIncludeStepByStep}
+          onToggle={() =>
+            onUpdateSettings({ lessonIncludeStepByStep: !s.lessonIncludeStepByStep })
+          }
+        />
+        <ToggleRow
+          title="Дорисуй иероглиф"
+          subtitle="Половина черт уже есть — нужно вспомнить остальные"
+          checked={s.lessonIncludeComplete}
+          onToggle={() =>
+            onUpdateSettings({ lessonIncludeComplete: !s.lessonIncludeComplete })
+          }
+        />
+        <ToggleRow
+          title="Вспышка памяти"
+          subtitle="Знак показывается на 2 секунды, затем рисуется по памяти"
+          checked={s.lessonIncludeFlash}
+          onToggle={() => onUpdateSettings({ lessonIncludeFlash: !s.lessonIncludeFlash })}
+        />
+        <ToggleRow
+          title="Нарисуй в слове"
+          subtitle="Контекстный диктант: вписать пропущенный кандзи в слово"
+          checked={s.lessonIncludeDrawInWord}
+          onToggle={() =>
+            onUpdateSettings({ lessonIncludeDrawInWord: !s.lessonIncludeDrawInWord })
+          }
+        />
+        <ToggleRow
+          title="Вставь кандзи в слово"
+          subtitle="Выбор недостающего иероглифа в реальном слове"
+          checked={s.lessonIncludeWordGap}
+          onToggle={() =>
+            onUpdateSettings({ lessonIncludeWordGap: !s.lessonIncludeWordGap })
+          }
+        />
+        <ToggleRow
+          title="Угадай чтение"
+          subtitle="Выбор правильного чтения на хирагане или катакане"
+          checked={s.lessonIncludeReading}
+          onToggle={() =>
+            onUpdateSettings({ lessonIncludeReading: !s.lessonIncludeReading })
+          }
+        />
+        <ToggleRow
+          title="Какая черта следующая?"
+          subtitle="Интерактивный тест на порядок черт прямо на знаке"
+          checked={s.lessonIncludeStrokeOrder}
+          onToggle={() =>
+            onUpdateSettings({ lessonIncludeStrokeOrder: !s.lessonIncludeStrokeOrder })
+          }
+        />
+        <ToggleRow
+          title="Соедини пары в финале"
+          subtitle="Мини-игра на закрепление всей пятёрки в конце урока"
+          checked={s.lessonIncludeMatchPairs}
+          onToggle={() =>
+            onUpdateSettings({ lessonIncludeMatchPairs: !s.lessonIncludeMatchPairs })
+          }
+        />
+      </div>
+
       {/* 3. Backup & Sync */}
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div className="row-between">

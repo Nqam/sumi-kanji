@@ -2,7 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { KanjiEntry } from '../../types/kanji';
-import { verifyKanjiDrawing } from '../strokeMatcher';
+import {
+  getStrokeGuideInfo,
+  verifyKanjiDrawing,
+  verifyPartialKanjiDrawing,
+  verifySingleStroke,
+} from '../strokeMatcher';
 import { sampleSvgPath } from '../svgPathSampler';
 
 // Real KanjiVG paths for 日 (4 strokes) and 二 (2 strokes) and 人 (2 strokes)
@@ -104,5 +109,29 @@ describe('strokeMatcher', () => {
     expect(exactFailures).toBe(0);
     expect(wobbleFailures).toBe(0);
     expect(dotFalsePositives).toBe(0);
+  });
+
+  it('verifies single strokes and rejects reversed or misplaced strokes', () => {
+    const path = KANJI_NI[1];
+    const sampled = sampleSvgPath(path, 24);
+    expect(verifySingleStroke(sampled, path).passed).toBe(true);
+    expect(verifySingleStroke([...sampled].reverse(), path).passed).toBe(false);
+    expect(verifySingleStroke(sampled.map((p) => ({ x: p.x, y: 12 })), path).passed).toBe(false);
+
+    const guide = getStrokeGuideInfo(path);
+    expect(guide.start.x).toBeGreaterThan(0);
+    expect(guide.mid.y).toBeGreaterThan(50);
+  });
+
+  it('verifies partial kanji drawings for remaining strokes', () => {
+    const fourStrokes = [
+      'M 20,20 L 80,20',
+      'M 50,20 L 50,80',
+      'M 25,50 L 75,50',
+      'M 15,85 L 90,85',
+    ];
+    const remaining = fourStrokes.slice(2).map((d) => sampleSvgPath(d, 24));
+    expect(verifyPartialKanjiDrawing(remaining, fourStrokes, 2).passed).toBe(true);
+    expect(verifyPartialKanjiDrawing([remaining[0]], fourStrokes, 2).passed).toBe(false);
   });
 });

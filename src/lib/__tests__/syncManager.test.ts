@@ -116,4 +116,14 @@ describe('syncManager mergeBackups', () => {
     expect(reparsed!.settings).toEqual(fullBackup.settings);
     expect(Object.keys(reparsed!.settings).sort()).toEqual(Object.keys(DEFAULT_SETTINGS).sort());
   });
+
+  it('merges blitzBestScore by taking the maximum', () => {
+    const a = createEmptyBackup(1000);
+    a.stats.blitzBestScore = 120;
+    const b = createEmptyBackup(2000);
+    b.stats.blitzBestScore = 240;
+
+    expect(mergeBackups(a, b).stats.blitzBestScore).toBe(240);
+    expect(mergeBackups(b, a).stats.blitzBestScore).toBe(240);
+  });
 });
