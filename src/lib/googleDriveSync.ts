@@ -1,4 +1,5 @@
 import type { BackupPayload } from '../types/kanji';
+import { androidStartGoogleOAuth, isAndroidApp } from './androidBridge';
 import { normalizeBackupPayload } from './storage';
 
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
@@ -116,6 +117,15 @@ export async function requestDriveToken(
 
   if (!clientId.trim()) {
     throw new Error('Укажите Google OAuth Client ID в настройках.');
+  }
+
+  if (isAndroidApp()) {
+    if (silent) {
+      throw new Error('Требуется вход в Google Диск');
+    }
+    const res = await androidStartGoogleOAuth(clientId.trim());
+    saveDriveToken(res.accessToken, res.expiresIn || 3600);
+    return res.accessToken;
   }
 
   await loadGisScript();

@@ -42,6 +42,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
 
@@ -56,6 +57,9 @@ class MainActivity : AppCompatActivity() {
     private var pendingCreateCallbackId: String? = null
     private var pendingCreateJson: String? = null
     private var webFileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingOAuthCallbackId: String? = null
+    private var pendingOAuthState: String? = null
+    private var oauthInFlight = false
 
     private val openDocumentLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -154,8 +158,32 @@ class MainActivity : AppCompatActivity() {
 
         configureWebView()
         setupBackNavigation()
+        handleOAuthIntent(intent)
 
         webView.loadUrl("https://appassets.androidplatform.net/sumi-kanji/index.html")
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOAuthIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (oauthInFlight && pendingOAuthCallbackId != null) {
+            rootContainer.postDelayed({
+                if (oauthInFlight && pendingOAuthCallbackId != null) {
+                    val cbId = pendingOAuthCallbackId
+                    pendingOAuthCallbackId = null
+                    pendingOAuthState = null
+                    oauthInFlight = false
+                    if (cbId != null) {
+                        dispatchCallback(cbId, false, errorJson("Вход в Google отменён"))
+                    }
+                }
+            }, 1000L)
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -344,6 +372,56 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun handleOAuthIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme != "sumikanji" || data.host != "oauth-callback") return
+
+        val cbId = pendingOAuthCallbackId
+        val expectedState = pendingOAuthState
+        pendingOAuthCallbackId = null
+        pendingOAuthState = null
+        oauthInFlight = false
+        if (cbId == null) return
+
+        val returnedState = data.getQueryParameter("state")
+        if (!expectedState.isNullOrEmpty() && returnedState != expectedState) {
+            dispatchCallback(cbId, false, errorJson("Несовпадение параметра безопасности OAuth (state)"))
+            return
+        }
+
+        val fragmentParams = parseFragmentParams(data.encodedFragment)
+        val accessToken = fragmentParams["access_token"]
+        val expiresIn = fragmentParams["expires_in"]?.toIntOrNull() ?: 3600
+        val error = fragmentParams["error"]
+
+        if (!accessToken.isNullOrBlank()) {
+            val res = JSONObject()
+                .put("accessToken", accessToken)
+                .put("expiresIn", expiresIn)
+            dispatchCallback(cbId, true, res.toString())
+        } else {
+            val msg = when (error) {
+                null, "", "cancelled", "access_denied" -> "Авторизация Google Диска отменена"
+                else -> "Ошибка Google OAuth: $error"
+            }
+            dispatchCallback(cbId, false, errorJson(msg))
+        }
+    }
+
+    private fun parseFragmentParams(encodedFragment: String?): Map<String, String> {
+        if (encodedFragment.isNullOrBlank()) return emptyMap()
+        val map = mutableMapOf<String, String>()
+        for (pair in encodedFragment.split('&')) {
+            val idx = pair.indexOf('=')
+            if (idx > 0) {
+                val k = Uri.decode(pair.substring(0, idx))
+                val v = Uri.decode(pair.substring(idx + 1))
+                map[k] = v
+            }
+        }
+        return map
+    }
+
     private fun dispatchCallback(callbackId: String, ok: Boolean, payloadJson: String) {
         val cbLiteral = JSONObject.quote(callbackId)
         val payloadLiteral = JSONObject.quote(payloadJson)
@@ -472,6 +550,33 @@ class MainActivity : AppCompatActivity() {
         fun openExternalUrl(url: String) {
             runOnUiThread {
                 openExternalBrowser(url)
+            }
+        }
+
+        @JavascriptInterface
+        fun startGoogleOAuth(callbackId: String, clientId: String) {
+            runOnUiThread {
+                val state = UUID.randomUUID().toString()
+                pendingOAuthCallbackId = callbackId
+                pendingOAuthState = state
+                oauthInFlight = true
+                val bridgeUri = Uri.parse("https://nqam.github.io/sumi-kanji/oauth-bridge.html")
+                    .buildUpon()
+                    .appendQueryParameter("client_id", clientId.trim())
+                    .appendQueryParameter("state", state)
+                    .build()
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, bridgeUri))
+                } catch (e: Exception) {
+                    pendingOAuthCallbackId = null
+                    pendingOAuthState = null
+                    oauthInFlight = false
+                    dispatchCallback(
+                        callbackId,
+                        false,
+                        errorJson(e.message ?: "Не удалось открыть системный браузер")
+                    )
+                }
             }
         }
 

@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Вход в Google Диск — Sumi Kanji</title>
+    <style>
+      :root {
+        --bg: #faf8f5;
+        --surface: #ffffff;
+        --border: #e5dfd5;
+        --ink: #1a1a1d;
+        --muted: #6e6a63;
+        --accent: #c83e3b;
+        --accent-hover: #b2322f;
+        --success: #2f7a54;
+        --danger: #b42318;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #131316;
+          --surface: #1c1c21;
+          --border: #2d2d35;
+          --ink: #f3f1ec;
+          --muted: #a19d94;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      }
+      .card {
+        width: 100%;
+        max-width: 400px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 24px 20px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.06);
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        text-align: center;
+      }
+      .seal {
+        width: 52px;
+        height: 52px;
+        margin: 0 auto;
+        border-radius: 14px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 28px;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      h1 {
+        margin: 0;
+        font-size: 19px;
+      }
+      p {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.45;
+        color: var(--muted);
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        min-height: 46px;
+        padding: 10px 16px;
+        border: none;
+        border-radius: 12px;
+        font-size: 15px;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .btn-primary {
+        background: var(--accent);
+        color: #fff;
+      }
+      .btn-primary:hover {
+        background: var(--accent-hover);
+      }
+      .btn-primary:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      .btn-secondary {
+        background: transparent;
+        color: var(--ink);
+        border: 1px solid var(--border);
+      }
+      .status {
+        font-size: 13px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        display: none;
+      }
+      .status.show {
+        display: block;
+      }
+      .status.ok {
+        background: rgba(47, 122, 84, 0.12);
+        color: var(--success);
+      }
+      .status.err {
+        background: rgba(180, 35, 24, 0.12);
+        color: var(--danger);
+      }
+    </style>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+  </head>
+  <body>
+    <main class="card">
+      <div class="seal" aria-hidden="true">墨</div>
+      <h1>Подключение Google Диска</h1>
+      <p id="desc">
+        Нажмите кнопку ниже, чтобы войти в аккаунт Google и вернуть доступ в приложение Sumi Kanji.
+      </p>
+      <div id="status" class="status" role="status"></div>
+      <button id="loginBtn" type="button" class="btn btn-primary">Войти через Google</button>
+      <a id="returnBtn" class="btn btn-secondary" href="sumikanji://oauth-callback#error=cancelled" style="display: none">
+        Вернуться в Sumi Kanji
+      </a>
+    </main>
+
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var clientId = (params.get('client_id') || '').trim();
+        var state = (params.get('state') || '').trim();
+
+        var statusEl = document.getElementById('status');
+        var loginBtn = document.getElementById('loginBtn');
+        var returnBtn = document.getElementById('returnBtn');
+
+        function setStatus(text, kind) {
+          statusEl.textContent = text;
+          statusEl.className = 'status show ' + kind;
+        }
+
+        function buildReturnUrl(fragmentParams) {
+          var q = state ? '?state=' + encodeURIComponent(state) : '';
+          return 'sumikanji://oauth-callback' + q + '#' + fragmentParams;
+        }
+
+        function showReturn(url) {
+          returnBtn.href = url;
+          returnBtn.style.display = 'inline-flex';
+        }
+
+        if (!clientId) {
+          setStatus('Не передан Google OAuth Client ID.', 'err');
+          loginBtn.disabled = true;
+          showReturn(buildReturnUrl('error=' + encodeURIComponent('missing_client_id')));
+          return;
+        }
+
+        returnBtn.href = buildReturnUrl('error=' + encodeURIComponent('cancelled'));
+
+        loginBtn.addEventListener('click', function () {
+          if (!window.google || !window.google.accounts || !window.google.accounts.oauth2) {
+            setStatus('Google Identity Services ещё загружается. Подождите 1–2 секунды и нажмите снова.', 'err');
+            return;
+          }
+
+          loginBtn.disabled = true;
+          setStatus('Открываем окно входа Google...', 'ok');
+
+          try {
+            var client = window.google.accounts.oauth2.initTokenClient({
+              client_id: clientId,
+              scope: 'https://www.googleapis.com/auth/drive.file',
+              callback: function (resp) {
+                loginBtn.disabled = false;
+                if (resp && resp.access_token) {
+                  var frag =
+                    'access_token=' +
+                    encodeURIComponent(resp.access_token) +
+                    '&expires_in=' +
+                    encodeURIComponent(String(resp.expires_in || 3600));
+                  var deepLink = buildReturnUrl(frag);
+                  setStatus('Вход выполнен! Возвращаемся в Sumi Kanji...', 'ok');
+                  showReturn(deepLink);
+                  window.location.href = deepLink;
+                } else {
+                  var errCode = (resp && resp.error) || 'auth_cancelled';
+                  var errLink = buildReturnUrl('error=' + encodeURIComponent(errCode));
+                  setStatus('Ошибка авторизации: ' + errCode, 'err');
+                  showReturn(errLink);
+                }
+              },
+            });
+            client.requestAccessToken({ prompt: 'consent' });
+          } catch (e) {
+            loginBtn.disabled = false;
+            var msg = (e && e.message) || 'oauth_init_failed';
+            setStatus('Не удалось запустить вход: ' + msg, 'err');
+            showReturn(buildReturnUrl('error=' + encodeURIComponent(msg)));
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

@@ -1054,8 +1054,7 @@ export function SettingsScreen({
               <strong>3. Проверьте Client ID:</strong> тип <strong>Web application</strong>, в{' '}
               <em>Authorized JavaScript origins</em> должно быть ровно{' '}
               <code>https://nqam.github.io</code> (без <code>/sumi-kanji/</code> и слеша в конце).
-              Для синхронизации из Android APK также добавьте{' '}
-              <code>https://appassets.androidplatform.net</code>.
+              Это работает и для сайта, и для Android APK (вход открывается через системный браузер).
             </div>
             <div>
               <strong>4. Подключение:</strong> вставьте Client ID выше → нажмите{' '}

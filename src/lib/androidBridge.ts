@@ -31,6 +31,7 @@ interface SumiAndroidNativeInterface {
   pickCreateBackupFile?: (callbackId: string, jsonContent: string, suggestedName: string) => void;
   downloadAndInstallApk?: (callbackId: string, apkUrl: string, fileName: string) => void;
   openExternalUrl?: (url: string) => void;
+  startGoogleOAuth?: (callbackId: string, clientId: string) => void;
 }
 
 interface PendingCallback<T> {
@@ -253,4 +254,24 @@ export function androidOpenExternalUrl(url: string): void {
   if (typeof window !== 'undefined') {
     window.open(url, '_blank', 'noopener,noreferrer');
   }
+}
+
+export interface AndroidOAuthResult {
+  accessToken: string;
+  expiresIn: number;
+}
+
+export function androidStartGoogleOAuth(clientId: string): Promise<AndroidOAuthResult> {
+  if (!isAndroidApp() || !window.SumiAndroid?.startGoogleOAuth) {
+    return Promise.reject(new Error('Android Google OAuth launcher unavailable'));
+  }
+  ensureGlobalHooks();
+  const callbackId = createCallbackId();
+  return new Promise<AndroidOAuthResult>((resolve, reject) => {
+    pendingCallbacks.set(callbackId, {
+      resolve: (val) => resolve(val as AndroidOAuthResult),
+      reject,
+    });
+    window.SumiAndroid!.startGoogleOAuth!(callbackId, clientId);
+  });
 }
