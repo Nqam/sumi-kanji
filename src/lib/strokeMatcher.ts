@@ -1,4 +1,5 @@
 import type { Point } from '../types/kanji';
+import { formatStrokes } from './formatRu';
 import { resamplePolyline, sampleSvgPath } from './svgPathSampler';
 
 export type StrokeGrade = 'good' | 'warn' | 'bad';
@@ -214,7 +215,7 @@ export function verifyKanjiDrawing(
       expectedCount,
       score: 0,
       strokeResults: [],
-      feedback: `Нарисуйте иероглиф (${expectedCount} черт)`,
+      feedback: `Нарисуйте иероглиф (${formatStrokes(expectedCount)})`,
     };
   }
 

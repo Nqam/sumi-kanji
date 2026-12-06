@@ -5,6 +5,7 @@ import type { SessionStep, StudySession } from '../lib/sessionBuilder';
 import { loadExamplesForKanjiList, loadStrokesForKanjiList } from '../lib/dataLoader';
 import type { StrokeVerifyResult } from '../lib/strokeMatcher';
 import type { SyncStatusState } from '../lib/syncManager';
+import { formatStrokes } from '../lib/formatRu';
 import { ExampleWordsList } from '../components/ExampleWordsList';
 import { StrokePlayer } from '../components/StrokePlayer';
 import { KanjiCanvas } from '../components/KanjiCanvas';
@@ -350,7 +351,7 @@ export function StudySessionScreen({
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
             <div className="row-between" style={{ width: '100%' }}>
               <span className="pill">Знакомство с иероглифом</span>
-              <span className="pill">{kanji.s} черт</span>
+              <span className="pill">{formatStrokes(kanji.s)}</span>
             </div>
 
             {loadingStrokes ? (
@@ -368,7 +369,7 @@ export function StudySessionScreen({
             )}
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16 }}>
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ textAlign: 'center' }}>
               <div style={{ fontSize: 21, fontWeight: 700, textTransform: 'capitalize' }}>
                 {kanji.ru.join(', ')}
@@ -394,7 +395,7 @@ export function StudySessionScreen({
               />
             )}
 
-            <div className="row" style={{ gap: 8 }}>
+            <div className="row" style={{ gap: 8, marginTop: 'auto', paddingTop: 4 }}>
               <button type="button" className="btn btn-secondary" onClick={handleMarkKnownInSession}>
                 <CheckCircle2 size={16} />
                 <span>Уже знаю</span>

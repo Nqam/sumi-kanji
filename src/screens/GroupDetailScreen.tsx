@@ -68,7 +68,7 @@ export function GroupDetailScreen({
         </span>
       </div>
 
-      <div className="tablet-two-col">
+      <div className="tablet-two-col tablet-equal-height">
         <div className="card">
           <div className="row-between" style={{ marginBottom: 10 }}>
             <div>

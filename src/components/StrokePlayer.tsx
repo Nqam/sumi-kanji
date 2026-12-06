@@ -137,9 +137,15 @@ export function StrokePlayer({
                   key={`num-${i}`}
                   x={Math.max(6, Math.min(101, pt.x - 2))}
                   y={Math.max(9, Math.min(104, pt.y - 2))}
-                  fontSize="6.5"
+                  fontSize="6.8"
                   fontWeight="700"
                   fill={i < visibleCount ? 'var(--accent)' : 'var(--ink-tertiary)'}
+                  style={{
+                    paintOrder: 'stroke',
+                    stroke: 'var(--surface-muted)',
+                    strokeWidth: 2.6,
+                    strokeLinejoin: 'round',
+                  }}
                 >
                   {i + 1}
                 </text>

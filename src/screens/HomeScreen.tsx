@@ -63,7 +63,7 @@ export function HomeScreen({
       )}
 
       {/* Overall progress summary + Quick continue CTA */}
-      <div className="tablet-two-col">
+      <div className="tablet-two-col tablet-equal-height">
         <div className="card">
           <div className="row-between" style={{ marginBottom: 8 }}>
             <div>

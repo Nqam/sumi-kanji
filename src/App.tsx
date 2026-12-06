@@ -73,6 +73,10 @@ export function App() {
       document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
       document.documentElement.setAttribute('data-kanji-font', payload.settings.kanjiFont);
       document.documentElement.setAttribute('data-font-scale', payload.settings.fontScale);
+      const themeMeta = document.getElementById('theme-color-meta');
+      if (themeMeta) {
+        themeMeta.setAttribute('content', dark ? '#131316' : '#FAF8F5');
+      }
     };
     applyAppearance();
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -342,12 +346,18 @@ export function App() {
       </main>
 
       <nav className="bottom-nav" aria-label="Навигация">
+        <div className="sidebar-brand">
+          <div className="brand-seal">墨</div>
+          <div className="brand-title">Sumi</div>
+        </div>
         <button
           type="button"
           className={`nav-btn ${tab === 'learn' ? 'active' : ''}`}
           onClick={() => setTab('learn')}
         >
-          <BookOpen size={20} />
+          <span className="nav-icon-wrap">
+            <BookOpen size={20} />
+          </span>
           <span>Учить</span>
         </button>
         <button
@@ -355,7 +365,9 @@ export function App() {
           className={`nav-btn ${tab === 'review' ? 'active' : ''}`}
           onClick={() => setTab('review')}
         >
-          <Shuffle size={20} />
+          <span className="nav-icon-wrap">
+            <Shuffle size={20} />
+          </span>
           <span>Повтор</span>
         </button>
         <button
@@ -363,7 +375,9 @@ export function App() {
           className={`nav-btn ${tab === 'stats' ? 'active' : ''}`}
           onClick={() => setTab('stats')}
         >
-          <BarChart3 size={20} />
+          <span className="nav-icon-wrap">
+            <BarChart3 size={20} />
+          </span>
           <span>Статистика</span>
         </button>
         <button
@@ -371,7 +385,9 @@ export function App() {
           className={`nav-btn ${tab === 'settings' ? 'active' : ''}`}
           onClick={() => setTab('settings')}
         >
-          <Settings size={20} />
+          <span className="nav-icon-wrap">
+            <Settings size={20} />
+          </span>
           <span>Настройки</span>
         </button>
       </nav>

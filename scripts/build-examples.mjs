@@ -36,7 +36,7 @@ function cleanRuGloss(arr) {
   for (const raw of arr) {
     if (!raw || !/[а-яА-ЯёЁ]/.test(raw)) continue;
     let s = String(raw)
-      .replace(/^\d+\)\s*/, '')
+      .replace(/^\d+[.)]\s*/, '')
       .replace(/^[IVX]+\.\s*/, '')
       .replace(/^[:;\s]+/, '')
       .replace(/^\{[^}]*\}\s*/, '')

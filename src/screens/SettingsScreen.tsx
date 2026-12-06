@@ -357,7 +357,7 @@ export function SettingsScreen({
             {(
               [
                 ['sans', 'Готический'],
-                ['serif', 'С засечками'],
+                ['serif', 'Книжный'],
                 ['brush', 'Рукописный'],
               ] as const
             ).map(([font, label]) => (

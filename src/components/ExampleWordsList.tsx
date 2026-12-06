@@ -37,11 +37,11 @@ export function ExampleWordsList({
     <div className={`example-list ${compact ? 'compact' : ''}`}>
       {visible.map((ex) => (
         <div key={ex.w} className="example-row">
-          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap', flexShrink: 0 }}>
             <HighlightedWord word={ex.w} target={targetKanji} />
             <span className="jp small muted">({ex.r})</span>
           </div>
-          <div className="small muted" style={{ textAlign: 'right' }}>
+          <div className="small muted" style={{ textAlign: 'right', lineHeight: 1.32 }}>
             {ex.ru}
           </div>
         </div>
