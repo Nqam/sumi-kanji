@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sumi-kanji-v25';
+const CACHE_NAME = 'sumi-kanji-v26';
 const BASE = '/sumi-kanji/';
 
 self.addEventListener('install', (event) => {

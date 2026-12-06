@@ -892,11 +892,33 @@ export function SettingsScreen({
               padding: '8px 10px',
               borderColor: 'var(--danger)',
               background: 'var(--danger-soft)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
             }}
           >
             <div className="small" style={{ color: 'var(--danger)', fontWeight: 600 }}>
               {driveErrorMsg}
             </div>
+            {driveErrorMsg.includes('Google Drive API') && (
+              <a
+                href="https://console.cloud.google.com/apis/library/drive.googleapis.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="small"
+                style={{
+                  color: 'var(--accent)',
+                  fontWeight: 600,
+                  textDecoration: 'underline',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                <span>Открыть страницу Google Drive API</span>
+                <ExternalLink size={12} />
+              </a>
+            )}
           </div>
         )}
 
@@ -910,7 +932,7 @@ export function SettingsScreen({
               onClick={() => setShowDriveHelp((v) => !v)}
             >
               <HelpCircle size={13} />
-              <span>Как получить?</span>
+              <span>Инструкция</span>
             </button>
           </div>
           <input
@@ -927,14 +949,47 @@ export function SettingsScreen({
         </div>
 
         {showDriveHelp && (
-          <div className="card" style={{ background: 'var(--surface-muted)', padding: 10, fontSize: 12 }}>
-            <div>1. Откройте Google Cloud Console → APIs & Services → Credentials.</div>
-            <div>2. Включите <strong>Google Drive API</strong>.</div>
+          <div
+            className="card"
+            style={{
+              background: 'var(--surface-muted)',
+              padding: 12,
+              fontSize: 12,
+              lineHeight: 1.45,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+            }}
+          >
             <div>
-              3. Создайте OAuth Client ID (тип <strong>Web application</strong>) и добавьте в Authorized JavaScript origins:{' '}
-              <code>https://nqam.github.io</code>
+              <strong>1. Включите Google Drive API:</strong> откройте{' '}
+              <a
+                href="https://console.cloud.google.com/apis/library/drive.googleapis.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: 'var(--accent)', textDecoration: 'underline' }}
+              >
+                страницу Google Drive API
+              </a>
+              , сверху выберите ваш проект (где создавали Client ID) и нажмите синюю кнопку{' '}
+              <strong>Enable (Включить)</strong>. Подождите 1–2 минуты.
             </div>
-            <div>4. Вставьте Client ID выше и нажмите «Подключить Google Диск».</div>
+            <div>
+              <strong>2. Добавьте себя в Test users:</strong> в Google Cloud Console откройте{' '}
+              <em>Google Auth Platform → Audience (Аудитория) → Test users → + Add users</em>,
+              введите свой Gmail и нажмите <strong>Save</strong>.
+            </div>
+            <div>
+              <strong>3. Проверьте Client ID:</strong> тип <strong>Web application</strong>, в{' '}
+              <em>Authorized JavaScript origins</em> должно быть ровно{' '}
+              <code>https://nqam.github.io</code> (без <code>/sumi-kanji/</code> и слеша в конце).
+            </div>
+            <div>
+              <strong>4. Подключение:</strong> вставьте Client ID выше → нажмите{' '}
+              <strong>«Подключить Google Диск»</strong> → на экране предупреждения нажмите{' '}
+              <em>«Дополнительные настройки» → «Перейти на nqam.github.io»</em> и отметьте галочку
+              доступа к Диску.
+            </div>
           </div>
         )}
 
