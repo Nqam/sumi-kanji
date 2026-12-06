@@ -146,6 +146,28 @@ export function mergeBackups(primary: BackupPayload, secondary: BackupPayload): 
   };
 }
 
+/**
+ * Restore an explicitly imported backup file on top of the current state,
+ * clearing any older local resetAt tombstone so explicit imports always succeed.
+ */
+export function restoreImportedBackup(
+  imported: BackupPayload,
+  current: BackupPayload,
+  fileName?: string
+): BackupPayload {
+  const baseCurrent: BackupPayload = { ...current, resetAt: undefined };
+  const merged = mergeBackups(imported, baseCurrent);
+  const { resetAt: _ignoredReset, ...rest } = merged;
+  return {
+    ...rest,
+    updatedAt: Math.max(merged.updatedAt, Date.now()),
+    settings: {
+      ...merged.settings,
+      localFileName: fileName || merged.settings.localFileName,
+    },
+  };
+}
+
 let driveDebounceTimer: number | null = null;
 
 export async function initializeSync(): Promise<{

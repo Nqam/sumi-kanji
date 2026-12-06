@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createEmptyBackup, DEFAULT_SETTINGS, type KanjiProgress } from '../../types/kanji';
 import { getDisplayStreak, getLocalDateKey } from '../progressUpdater';
 import { normalizeBackupPayload } from '../storage';
-import { mergeBackups } from '../syncManager';
+import { mergeBackups, restoreImportedBackup } from '../syncManager';
 
 function makeProg(status: KanjiProgress['status'], updatedAt: number): KanjiProgress {
   return {
@@ -125,5 +125,28 @@ describe('syncManager mergeBackups', () => {
 
     expect(mergeBackups(a, b).stats.blitzBestScore).toBe(240);
     expect(mergeBackups(b, a).stats.blitzBestScore).toBe(240);
+  });
+
+  it('restoreImportedBackup restores progress even after a newer local reset', () => {
+    const imported = createEmptyBackup(1000);
+    imported.progress['一'] = {
+      status: 'mastered',
+      drawAttempts: 2,
+      drawSuccess: 2,
+      drawBestScore: 95,
+      quizAttempts: 2,
+      quizSuccess: 2,
+      streak: 3,
+      lastReviewed: 1000,
+      updatedAt: 1000,
+    };
+
+    const currentAfterReset = createEmptyBackup(5000);
+    currentAfterReset.resetAt = 5000;
+
+    const restored = restoreImportedBackup(imported, currentAfterReset, 'my-backup.json');
+    expect(restored.progress['一']?.status).toBe('mastered');
+    expect(restored.settings.localFileName).toBe('my-backup.json');
+    expect(restored.resetAt).toBeUndefined();
   });
 });

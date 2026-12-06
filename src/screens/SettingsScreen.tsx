@@ -34,7 +34,7 @@ import {
   type DriveFileRef,
   type DriveFolder,
 } from '../lib/googleDriveSync';
-import { mergeBackups, type SyncStatusState } from '../lib/syncManager';
+import { mergeBackups, restoreImportedBackup, type SyncStatusState } from '../lib/syncManager';
 
 interface SettingsScreenProps {
   payload: BackupPayload;
@@ -260,8 +260,13 @@ export function SettingsScreen({
     setErrorMsg(null);
     try {
       const imported = await importBackupFromFile(file);
-      const merged = mergeBackups(imported, payload);
+      const merged = restoreImportedBackup(imported, payload, file.name);
       await onReplacePayload(merged);
+      onUpdateSync({
+        localFileName: file.name,
+        localLastSynced: Date.now(),
+        lastError: null,
+      });
       setStatusMsg(`Прогресс восстановлен из ${file.name}`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Ошибка импорта');
@@ -657,9 +662,13 @@ export function SettingsScreen({
         title="Локальный файл и бэкап"
         summary={sync.localFileName || 'Экспорт и импорт .json (Приоритет #1)'}
         badge={
-          <span className={`pill ${sync.localFileStatus === 'granted' ? 'success' : ''}`}>
+          <span
+            className={`pill ${sync.localFileStatus === 'granted' || sync.localLastSynced !== null ? 'success' : ''}`}
+          >
             {sync.localFileStatus === 'granted'
               ? `Подключён (${formatTime(sync.localLastSynced)})`
+              : sync.localLastSynced !== null
+              ? `Загружен (${formatTime(sync.localLastSynced)})`
               : sync.localFileStatus === 'prompt'
               ? 'Нужен доступ'
               : fsSupported

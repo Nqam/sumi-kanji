@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BarChart3, BookOpen, RefreshCw, Settings, Shuffle } from 'lucide-react';
+import { BarChart3, BookOpen, CheckCircle2, RefreshCw, Settings, Shuffle, X } from 'lucide-react';
 import {
   createEmptyBackup,
   type BackupPayload,
@@ -27,6 +27,7 @@ import {
   initializeSync,
   mergeBackups,
   persistProgressChange,
+  restoreImportedBackup,
   type SyncStatusState,
 } from './lib/syncManager';
 import {
@@ -76,7 +77,28 @@ export function App() {
     title: string;
   } | null>(null);
   const [backupPromptDismissed, setBackupPromptDismissed] = useState(false);
+  const [backupToast, setBackupToast] = useState<string | null>(null);
+  const backupToastTimerRef = useRef<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (backupToastTimerRef.current !== null) {
+        window.clearTimeout(backupToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showBackupToast = useCallback((msg: string) => {
+    setBackupToast(msg);
+    if (backupToastTimerRef.current !== null) {
+      window.clearTimeout(backupToastTimerRef.current);
+    }
+    backupToastTimerRef.current = window.setTimeout(() => {
+      setBackupToast(null);
+      backupToastTimerRef.current = null;
+    }, 3500);
+  }, []);
 
   // Theme, Kanji Font, and Font Scale application
   useEffect(() => {
@@ -212,24 +234,29 @@ export function App() {
     const granted = await requestHandlePermission();
     if (!granted) return null;
     const res = await readLocalFile();
+    const fileName = res?.fileName || sync.localFileName || 'файл';
     if (res?.payload) {
-      const merged = mergeBackups(res.payload, payloadRef.current);
+      const merged = restoreImportedBackup(res.payload, payloadRef.current, fileName);
       await commitPayload(merged, true);
     }
-    const fileName = res?.fileName || sync.localFileName || 'файл';
     updateSyncPatch({
       localFileStatus: 'granted',
       localFileName: fileName,
       localLastSynced: Date.now(),
+      lastError: null,
     });
+    setBackupPromptDismissed(true);
+    showBackupToast(`Подключён файл: ${fileName}`);
     return fileName;
   };
 
   const handleOpenLocalFile = async (): Promise<string | null> => {
     const res = await openExistingLocalFile();
     if (res.payload) {
-      const merged = mergeBackups(res.payload, payloadRef.current);
+      const merged = restoreImportedBackup(res.payload, payloadRef.current, res.fileName);
       await commitPayload(merged, true);
+    } else {
+      handleUpdateSettings({ localFileName: res.fileName });
     }
     updateSyncPatch({
       localFileStatus: 'granted',
@@ -237,17 +264,22 @@ export function App() {
       localLastSynced: Date.now(),
       lastError: null,
     });
+    setBackupPromptDismissed(true);
+    showBackupToast(`Прогресс загружен: ${res.fileName}`);
     return res.fileName;
   };
 
   const handleImportBackupFile = async (file: File): Promise<string> => {
     const imported = await importBackupFromFile(file);
-    const merged = mergeBackups(imported, payloadRef.current);
+    const merged = restoreImportedBackup(imported, payloadRef.current, file.name);
     await commitPayload(merged, true);
     updateSyncPatch({
+      localFileName: file.name,
       localLastSynced: Date.now(),
       lastError: null,
     });
+    setBackupPromptDismissed(true);
+    showBackupToast(`Прогресс загружен: ${file.name}`);
     return file.name;
   };
 
@@ -365,7 +397,7 @@ export function App() {
           </div>
         </div>
         <div className="row" style={{ gap: 6 }}>
-          {sync.localFileStatus === 'granted' && (
+          {(sync.localFileStatus === 'granted' || sync.localLastSynced !== null) && (
             <span className="pill success" style={{ fontSize: 11 }}>
               Файл ✓
             </span>
@@ -389,6 +421,26 @@ export function App() {
       </header>
 
       <main className="app-main">
+        {backupToast && (
+          <div className="card backup-prompt-card backup-prompt-success">
+            <div className="backup-prompt-head">
+              <div className="row" style={{ gap: 10 }}>
+                <div className="backup-prompt-icon">
+                  <CheckCircle2 size={18} />
+                </div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>{backupToast}</div>
+              </div>
+              <button
+                type="button"
+                className="backup-prompt-close"
+                aria-label="Скрыть уведомление"
+                onClick={() => setBackupToast(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+        )}
         {dataError ? (
           <div className="card" style={{ borderColor: 'var(--danger)' }}>
             <strong>Ошибка загрузки базы:</strong> {dataError}
@@ -465,6 +517,7 @@ export function App() {
                 payload={payload}
                 sync={sync}
                 onReplacePayload={async (next) => {
+                  setBackupPromptDismissed(true);
                   await commitPayload(next, true);
                 }}
                 onUpdateSettings={handleUpdateSettings}

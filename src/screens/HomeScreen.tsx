@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { CheckCircle2, ChevronRight, FolderUp, HardDrive, Play, Sparkles, X } from 'lucide-react';
+import { useRef, useState, type ChangeEvent } from 'react';
+import { ChevronRight, FolderUp, HardDrive, Play, Sparkles, X } from 'lucide-react';
 import type { KanjiEntry, KanjiProgress, SortMode } from '../types/kanji';
 import { computeGroupProgress, getGroupsForMode, type KanjiGroup } from '../lib/groups';
 import { supportsFileSystemAccess } from '../lib/localFileSync';
@@ -35,43 +35,19 @@ export function HomeScreen({
   onImportBackupFile,
 }: HomeScreenProps) {
   const [busy, setBusy] = useState(false);
-  const [loadedMsg, setLoadedMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const dismissTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (dismissTimerRef.current !== null) {
-        window.clearTimeout(dismissTimerRef.current);
-      }
-    };
-  }, []);
-
-  const scheduleAutoDismiss = () => {
-    if (dismissTimerRef.current !== null) {
-      window.clearTimeout(dismissTimerRef.current);
-    }
-    dismissTimerRef.current = window.setTimeout(() => {
-      setLoadedMsg(null);
-      onDismissBackupPrompt();
-    }, 3500);
-  };
 
   const isPromptReconnect = sync.localFileStatus === 'prompt';
-  const alreadyAutoSynced = sync.localFileStatus === 'granted' && sync.localLastSynced !== null;
-  const showWidget = Boolean(loadedMsg) || (!backupPromptDismissed && !alreadyAutoSynced);
+  const alreadyLoaded = sync.localLastSynced !== null;
+  const showWidget = !backupPromptDismissed && !alreadyLoaded;
 
   const handlePrimaryLoad = async () => {
     setErrorMsg(null);
     if (isPromptReconnect) {
       setBusy(true);
       try {
-        const name = await onGrantLocalFile();
-        if (name) {
-          setLoadedMsg(`Подключён файл: ${name}`);
-          scheduleAutoDismiss();
-        }
+        await onGrantLocalFile();
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : 'Не удалось подключить файл');
       } finally {
@@ -83,11 +59,7 @@ export function HomeScreen({
     if (supportsFileSystemAccess()) {
       setBusy(true);
       try {
-        const name = await onOpenLocalFile();
-        if (name) {
-          setLoadedMsg(`Прогресс загружен: ${name}`);
-          scheduleAutoDismiss();
-        }
+        await onOpenLocalFile();
       } catch (err) {
         if ((err as Error)?.name !== 'AbortError') {
           setErrorMsg(err instanceof Error ? err.message : 'Не удалось открыть файл');
@@ -106,11 +78,7 @@ export function HomeScreen({
     if (supportsFileSystemAccess()) {
       setBusy(true);
       try {
-        const name = await onOpenLocalFile();
-        if (name) {
-          setLoadedMsg(`Прогресс загружен: ${name}`);
-          scheduleAutoDismiss();
-        }
+        await onOpenLocalFile();
       } catch (err) {
         if ((err as Error)?.name !== 'AbortError') {
           setErrorMsg(err instanceof Error ? err.message : 'Не удалось открыть файл');
@@ -130,9 +98,7 @@ export function HomeScreen({
     setErrorMsg(null);
     setBusy(true);
     try {
-      const name = await onImportBackupFile(file);
-      setLoadedMsg(`Прогресс загружен: ${name}`);
-      scheduleAutoDismiss();
+      await onImportBackupFile(file);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Неверный формат файла бэкапа');
     } finally {
@@ -160,31 +126,8 @@ export function HomeScreen({
         onChange={handleFileSelected}
       />
 
-      {showWidget &&
-        (loadedMsg ? (
-          <div className="card backup-prompt-card backup-prompt-success">
-            <div className="backup-prompt-head">
-              <div className="row" style={{ gap: 10 }}>
-                <div className="backup-prompt-icon">
-                  <CheckCircle2 size={18} />
-                </div>
-                <div style={{ fontWeight: 600, fontSize: 13 }}>{loadedMsg}</div>
-              </div>
-              <button
-                type="button"
-                className="backup-prompt-close"
-                aria-label="Скрыть"
-                onClick={() => {
-                  setLoadedMsg(null);
-                  onDismissBackupPrompt();
-                }}
-              >
-                <X size={16} />
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className={`card backup-prompt-card ${isPromptReconnect ? 'is-reconnect' : ''}`}>
+      {showWidget && (
+        <div className={`card backup-prompt-card ${isPromptReconnect ? 'is-reconnect' : ''}`}>
             <div className="backup-prompt-head">
               <div className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
                 <div className="backup-prompt-icon">
@@ -244,8 +187,8 @@ export function HomeScreen({
                 {errorMsg}
               </div>
             )}
-          </div>
-        ))}
+        </div>
+      )}
 
       {/* Overall progress summary + Quick continue CTA */}
       <div className="tablet-two-col tablet-equal-height">
