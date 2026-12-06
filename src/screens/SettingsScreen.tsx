@@ -34,7 +34,12 @@ import {
   type DriveFileRef,
   type DriveFolder,
 } from '../lib/googleDriveSync';
-import { mergeBackups, restoreImportedBackup, type SyncStatusState } from '../lib/syncManager';
+import {
+  mergeBackups,
+  restoreImportedBackup,
+  saveLocalLastSynced,
+  type SyncStatusState,
+} from '../lib/syncManager';
 
 interface SettingsScreenProps {
   payload: BackupPayload;
@@ -215,11 +220,13 @@ export function SettingsScreen({
         updatedAt: Date.now(),
         settings: { ...payload.settings },
       });
+      const now = Date.now();
+      saveLocalLastSynced(now);
       onUpdateSettings({ localFileName: name });
       onUpdateSync({
         localFileStatus: 'granted',
         localFileName: name,
-        localLastSynced: Date.now(),
+        localLastSynced: now,
       });
       setStatusMsg(`Локальный файл создан и привязан: ${name}`);
     } catch (err) {
@@ -235,16 +242,17 @@ export function SettingsScreen({
     try {
       const res = await openExistingLocalFile();
       if (res.payload) {
-        const merged = mergeBackups(res.payload, payload);
-        merged.settings.localFileName = res.fileName;
+        const merged = restoreImportedBackup(res.payload, payload, res.fileName);
         await onReplacePayload(merged);
       } else {
         onUpdateSettings({ localFileName: res.fileName });
       }
+      const now = Date.now();
+      saveLocalLastSynced(now);
       onUpdateSync({
         localFileStatus: 'granted',
         localFileName: res.fileName,
-        localLastSynced: Date.now(),
+        localLastSynced: now,
       });
       setStatusMsg(`Загружен локальный файл: ${res.fileName}`);
     } catch (err) {
@@ -262,9 +270,11 @@ export function SettingsScreen({
       const imported = await importBackupFromFile(file);
       const merged = restoreImportedBackup(imported, payload, file.name);
       await onReplacePayload(merged);
+      const now = Date.now();
+      saveLocalLastSynced(now);
       onUpdateSync({
         localFileName: file.name,
-        localLastSynced: Date.now(),
+        localLastSynced: now,
         lastError: null,
       });
       setStatusMsg(`Прогресс восстановлен из ${file.name}`);
@@ -733,12 +743,13 @@ export function SettingsScreen({
           />
         </div>
 
-        {sync.localFileStatus === 'granted' && (
+        {(sync.localFileStatus === 'granted' || sync.localLastSynced !== null) && (
           <button
             type="button"
             className="btn btn-ghost btn-sm"
             onClick={async () => {
               await clearSavedLocalFile();
+              saveLocalLastSynced(null);
               onUpdateSettings({ localFileName: '' });
               onUpdateSync({ localFileStatus: 'none', localFileName: '', localLastSynced: null });
             }}

@@ -40,7 +40,9 @@ export function HomeScreen({
 
   const isPromptReconnect = sync.localFileStatus === 'prompt';
   const alreadyLoaded = sync.localLastSynced !== null;
-  const showWidget = !backupPromptDismissed && !alreadyLoaded;
+  const showWidget = isPromptReconnect
+    ? !backupPromptDismissed
+    : !backupPromptDismissed && !alreadyLoaded;
 
   const handlePrimaryLoad = async () => {
     setErrorMsg(null);

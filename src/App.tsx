@@ -25,9 +25,11 @@ import {
 import {
   flushPendingDriveSync,
   initializeSync,
+  loadSavedLocalLastSynced,
   mergeBackups,
   persistProgressChange,
   restoreImportedBackup,
+  saveLocalLastSynced,
   type SyncStatusState,
 } from './lib/syncManager';
 import {
@@ -56,15 +58,19 @@ export function App() {
   const payloadRef = useRef<BackupPayload>(payload);
   payloadRef.current = payload;
 
-  const [sync, setSync] = useState<SyncStatusState>({
-    localFileStatus: 'none',
-    localFileName: '',
-    localLastSynced: null,
-    driveConnected: false,
-    driveFileName: 'sumi-kanji-backup.json',
-    driveLastSynced: null,
-    drivePending: false,
-    lastError: null,
+  const [sync, setSync] = useState<SyncStatusState>(() => {
+    const initial = loadSyncSnapshot();
+    const hasFile = Boolean(initial.settings.localFileName);
+    return {
+      localFileStatus: 'none',
+      localFileName: initial.settings.localFileName,
+      localLastSynced: hasFile ? loadSavedLocalLastSynced() : null,
+      driveConnected: false,
+      driveFileName: initial.settings.driveFileName,
+      driveLastSynced: null,
+      drivePending: false,
+      lastError: null,
+    };
   });
 
   const [tab, setTab] = useState<TabId>('learn');
@@ -76,7 +82,21 @@ export function App() {
     pool: KanjiEntry[];
     title: string;
   } | null>(null);
-  const [backupPromptDismissed, setBackupPromptDismissed] = useState(false);
+  const [backupPromptDismissed, setBackupPromptDismissed] = useState(() => {
+    try {
+      return sessionStorage.getItem('sumi-backup-prompt-dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const dismissBackupPrompt = useCallback(() => {
+    setBackupPromptDismissed(true);
+    try {
+      sessionStorage.setItem('sumi-backup-prompt-dismissed', '1');
+    } catch {
+      // ignore
+    }
+  }, []);
   const [backupToast, setBackupToast] = useState<string | null>(null);
   const backupToastTimerRef = useRef<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -239,13 +259,15 @@ export function App() {
       const merged = restoreImportedBackup(res.payload, payloadRef.current, fileName);
       await commitPayload(merged, true);
     }
+    const now = Date.now();
+    saveLocalLastSynced(now);
     updateSyncPatch({
       localFileStatus: 'granted',
       localFileName: fileName,
-      localLastSynced: Date.now(),
+      localLastSynced: now,
       lastError: null,
     });
-    setBackupPromptDismissed(true);
+    dismissBackupPrompt();
     showBackupToast(`Подключён файл: ${fileName}`);
     return fileName;
   };
@@ -258,13 +280,15 @@ export function App() {
     } else {
       handleUpdateSettings({ localFileName: res.fileName });
     }
+    const now = Date.now();
+    saveLocalLastSynced(now);
     updateSyncPatch({
       localFileStatus: 'granted',
       localFileName: res.fileName,
-      localLastSynced: Date.now(),
+      localLastSynced: now,
       lastError: null,
     });
-    setBackupPromptDismissed(true);
+    dismissBackupPrompt();
     showBackupToast(`Прогресс загружен: ${res.fileName}`);
     return res.fileName;
   };
@@ -273,12 +297,14 @@ export function App() {
     const imported = await importBackupFromFile(file);
     const merged = restoreImportedBackup(imported, payloadRef.current, file.name);
     await commitPayload(merged, true);
+    const now = Date.now();
+    saveLocalLastSynced(now);
     updateSyncPatch({
       localFileName: file.name,
-      localLastSynced: Date.now(),
+      localLastSynced: now,
       lastError: null,
     });
-    setBackupPromptDismissed(true);
+    dismissBackupPrompt();
     showBackupToast(`Прогресс загружен: ${file.name}`);
     return file.name;
   };
@@ -398,9 +424,15 @@ export function App() {
         </div>
         <div className="row" style={{ gap: 6 }}>
           {(sync.localFileStatus === 'granted' || sync.localLastSynced !== null) && (
-            <span className="pill success" style={{ fontSize: 11 }}>
+            <button
+              type="button"
+              className="pill success"
+              style={{ fontSize: 11, cursor: 'pointer', border: 'none' }}
+              onClick={() => setTab('settings')}
+              title={sync.localFileName ? `Файл: ${sync.localFileName}` : 'Открыть настройки файла'}
+            >
               Файл ✓
-            </span>
+            </button>
           )}
           {sync.driveConnected && (
             <span className="pill learning" style={{ fontSize: 11 }}>
@@ -458,7 +490,7 @@ export function App() {
                 sortMode={payload.settings.sortMode}
                 sync={sync}
                 backupPromptDismissed={backupPromptDismissed}
-                onDismissBackupPrompt={() => setBackupPromptDismissed(true)}
+                onDismissBackupPrompt={dismissBackupPrompt}
                 onChangeSortMode={(mode: SortMode) => handleUpdateSettings({ sortMode: mode })}
                 onOpenGroup={setActiveGroup}
                 onStartQuickLesson={startLessonForGroup}
@@ -517,7 +549,7 @@ export function App() {
                 payload={payload}
                 sync={sync}
                 onReplacePayload={async (next) => {
-                  setBackupPromptDismissed(true);
+                  dismissBackupPrompt();
                   await commitPayload(next, true);
                 }}
                 onUpdateSettings={handleUpdateSettings}
@@ -526,7 +558,15 @@ export function App() {
                   const now = Date.now();
                   const empty = createEmptyBackup(now);
                   empty.resetAt = now;
-                  empty.settings = { ...payloadRef.current.settings };
+                  empty.settings = { ...payloadRef.current.settings, localFileName: '' };
+                  saveLocalLastSynced(null);
+                  setBackupPromptDismissed(false);
+                  try {
+                    sessionStorage.removeItem('sumi-backup-prompt-dismissed');
+                  } catch {
+                    // ignore
+                  }
+                  updateSyncPatch({ localFileName: '', localLastSynced: null });
                   await commitPayload(empty, true);
                 }}
               />

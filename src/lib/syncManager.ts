@@ -26,6 +26,30 @@ export interface SyncStatusState {
 }
 
 const PENDING_DRIVE_KEY = 'sumi-gdrive-pending';
+const LOCAL_LAST_SYNCED_KEY = 'sumi-local-last-synced';
+
+export function loadSavedLocalLastSynced(): number | null {
+  try {
+    const raw = localStorage.getItem(LOCAL_LAST_SYNCED_KEY);
+    if (!raw) return null;
+    const num = Number(raw);
+    return Number.isFinite(num) && num > 0 ? num : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLocalLastSynced(ts: number | null): void {
+  try {
+    if (ts !== null && Number.isFinite(ts) && ts > 0) {
+      localStorage.setItem(LOCAL_LAST_SYNCED_KEY, String(ts));
+    } else {
+      localStorage.removeItem(LOCAL_LAST_SYNCED_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 /**
  * Pure merge of two BackupPayloads where `primary` (e.g. Local File) has priority over `secondary` (e.g. Google Drive).
@@ -180,7 +204,7 @@ export async function initializeSync(): Promise<{
   const sync: SyncStatusState = {
     localFileStatus: handleCheck.status,
     localFileName: handleCheck.fileName || payload.settings.localFileName,
-    localLastSynced: null,
+    localLastSynced: payload.settings.localFileName ? loadSavedLocalLastSynced() : null,
     driveConnected: Boolean(getCachedDriveToken()),
     driveFileName: payload.settings.driveFileName,
     driveLastSynced: null,
@@ -196,10 +220,12 @@ export async function initializeSync(): Promise<{
         payload = mergeBackups(fileRes.payload, payload);
         await saveLocalState(payload);
         sync.localLastSynced = Date.now();
+        saveLocalLastSynced(sync.localLastSynced);
       } else if (fileRes && !fileRes.payload) {
         // File exists but is empty -> write current local state
         await writeLocalFile(payload);
         sync.localLastSynced = Date.now();
+        saveLocalLastSynced(sync.localLastSynced);
       }
     } catch (err) {
       sync.lastError = err instanceof Error ? err.message : 'Ошибка чтения локального файла';
