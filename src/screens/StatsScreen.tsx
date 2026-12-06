@@ -1,7 +1,7 @@
 import { Award, CheckCircle2, Flame, PenTool, Target } from 'lucide-react';
 import type { GlobalStats, KanjiEntry, KanjiProgress, SortMode } from '../types/kanji';
 import { computeGroupProgress, getGroupsForMode } from '../lib/groups';
-import { getLocalDateKey } from '../lib/progressUpdater';
+import { getDisplayStreak, getLocalDateKey } from '../lib/progressUpdater';
 
 interface StatsScreenProps {
   allKanji: KanjiEntry[];
@@ -14,6 +14,7 @@ export function StatsScreen({ allKanji, progress, stats, sortMode }: StatsScreen
   const overall = computeGroupProgress(allKanji, progress);
   const groups = getGroupsForMode(sortMode);
 
+  const displayStreak = getDisplayStreak(stats);
   const totalAcc =
     stats.totalTasks > 0 ? Math.round((stats.totalCorrect / stats.totalTasks) * 100) : 0;
   const drawAcc =
@@ -94,7 +95,7 @@ export function StatsScreen({ allKanji, progress, stats, sortMode }: StatsScreen
             <Flame size={15} color="var(--warn)" />
             <span>Серия дней</span>
           </div>
-          <div style={{ fontSize: 22, fontWeight: 700 }}>{stats.currentStreak}</div>
+          <div style={{ fontSize: 22, fontWeight: 700 }}>{displayStreak}</div>
           <div className="small muted">Рекорд: {stats.bestStreak} дн.</div>
         </div>
 

@@ -37,8 +37,18 @@ function formatPrimaryMeaning(k: KanjiEntry): string {
   return k.ru.slice(0, 2).join(', ');
 }
 
+function extractMeaningTokens(k: KanjiEntry): string[] {
+  return k.ru
+    .slice(0, 3)
+    .join(' ')
+    .toLowerCase()
+    .split(/[\s,;()/]+/)
+    .filter((w) => w.length >= 2);
+}
+
 function pickDistractors(target: KanjiEntry, allKanji: KanjiEntry[], count = 3): KanjiEntry[] {
   const targetMeaning = formatPrimaryMeaning(target).toLowerCase();
+  const targetTokens = new Set(extractMeaningTokens(target));
 
   // Prefer kanji from same grade/JLPT and similar stroke count, without duplicate primary Russian meaning
   const candidates = allKanji.filter(
@@ -49,11 +59,26 @@ function pickDistractors(target: KanjiEntry, allKanji: KanjiEntry[], count = 3):
   const sameBucket = candidates.filter(
     (c) => (c.g === target.g || (target.j !== null && c.j === target.j)) && Math.abs(c.s - target.s) <= 4
   );
-  const pool = sameBucket.length >= count * 3 ? sameBucket : candidates;
+  const pool = shuffle(sameBucket.length >= count * 3 ? sameBucket : candidates);
   const picked: KanjiEntry[] = [];
   const usedMeanings = new Set<string>([targetMeaning]);
+  const usedTokens = new Set<string>(targetTokens);
 
-  for (const item of shuffle(pool)) {
+  // Pass 1: strictly avoid any shared Russian meaning word
+  for (const item of pool) {
+    const m = formatPrimaryMeaning(item).toLowerCase();
+    if (usedMeanings.has(m)) continue;
+    const itemTokens = extractMeaningTokens(item);
+    if (itemTokens.some((t) => usedTokens.has(t))) continue;
+    usedMeanings.add(m);
+    itemTokens.forEach((t) => usedTokens.add(t));
+    picked.push(item);
+    if (picked.length === count) return picked;
+  }
+
+  // Pass 2 fallback if pool is small: avoid exact primary meaning duplicates
+  for (const item of shuffle(candidates)) {
+    if (picked.some((p) => p.k === item.k)) continue;
     const m = formatPrimaryMeaning(item).toLowerCase();
     if (usedMeanings.has(m)) continue;
     usedMeanings.add(m);
@@ -85,14 +110,17 @@ export function buildLessonSession(
     return st === 'new' || st === 'learning';
   });
 
-  // Prioritize 'learning' first, then 'new'
+  // Prioritize 'learning' first, then 'new'; if all completed/known, fall back safely so session is never empty
+  const nonKnown = shuffle(groupKanji.filter((k) => progress[k.k]?.status !== 'known'));
   const sortedCandidates =
     uncompleted.length > 0
       ? [
           ...uncompleted.filter((k) => progress[k.k]?.status === 'learning'),
           ...uncompleted.filter((k) => (progress[k.k]?.status ?? 'new') === 'new'),
         ]
-      : shuffle(groupKanji.filter((k) => progress[k.k]?.status !== 'known'));
+      : nonKnown.length > 0
+      ? nonKnown
+      : shuffle(groupKanji);
 
   const selected = sortedCandidates.slice(0, Math.max(1, lessonSize));
   const steps: SessionStep[] = [];

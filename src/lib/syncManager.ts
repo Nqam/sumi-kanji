@@ -34,12 +34,36 @@ const PENDING_DRIVE_KEY = 'sumi-gdrive-pending';
  * - Daily stats are merged by max per day and totals are recomputed cleanly.
  */
 export function mergeBackups(primary: BackupPayload, secondary: BackupPayload): BackupPayload {
+  const effectiveReset = Math.max(primary.resetAt ?? 0, secondary.resetAt ?? 0);
+
+  // If primary was explicitly reset more recently than secondary's last update, respect the reset
+  if ((primary.resetAt ?? 0) > secondary.updatedAt) {
+    return {
+      ...primary,
+      resetAt: effectiveReset || undefined,
+    };
+  }
+  // If secondary was explicitly reset more recently than primary's last update, respect the reset
+  if ((secondary.resetAt ?? 0) > primary.updatedAt) {
+    return {
+      ...secondary,
+      settings: {
+        ...secondary.settings,
+        ...primary.settings,
+        googleClientId: primary.settings.googleClientId || secondary.settings.googleClientId,
+        localFileName: primary.settings.localFileName || secondary.settings.localFileName,
+      },
+      resetAt: effectiveReset || undefined,
+    };
+  }
+
   const primaryCount = Object.keys(primary.progress).length;
   const secondaryCount = Object.keys(secondary.progress).length;
 
   if (primaryCount === 0 && secondaryCount > 0 && secondary.stats.totalTasks >= primary.stats.totalTasks) {
     return {
       ...secondary,
+      ...(effectiveReset ? { resetAt: effectiveReset } : {}),
       settings: {
         ...secondary.settings,
         ...primary.settings,
@@ -50,8 +74,14 @@ export function mergeBackups(primary: BackupPayload, secondary: BackupPayload): 
     };
   }
 
-  const mergedProgress: Record<string, KanjiProgress> = { ...secondary.progress };
+  const mergedProgress: Record<string, KanjiProgress> = {};
+  for (const [k, sProg] of Object.entries(secondary.progress)) {
+    if (sProg.updatedAt > effectiveReset) {
+      mergedProgress[k] = sProg;
+    }
+  }
   for (const [k, pProg] of Object.entries(primary.progress)) {
+    if (pProg.updatedAt <= effectiveReset) continue;
     const sProg = mergedProgress[k];
     if (!sProg || pProg.updatedAt >= sProg.updatedAt) {
       mergedProgress[k] = pProg;
@@ -88,6 +118,7 @@ export function mergeBackups(primary: BackupPayload, secondary: BackupPayload): 
     version: 1,
     app: 'sumi-kanji',
     updatedAt: Math.max(primary.updatedAt, secondary.updatedAt),
+    ...(effectiveReset ? { resetAt: effectiveReset } : {}),
     settings: {
       ...(newerIsPrimary ? secondary.settings : primary.settings),
       ...(newerIsPrimary ? primary.settings : secondary.settings),
@@ -252,6 +283,10 @@ export async function persistProgressChange(
       driveDebounceTimer = null;
     }
 
+    // Mark pending immediately so closing the tab during debounce never drops the sync flag
+    localStorage.setItem(PENDING_DRIVE_KEY, '1');
+    onSyncUpdate?.({ drivePending: true });
+
     if (immediate) {
       await pushDrive();
     } else {
@@ -265,4 +300,42 @@ export async function persistProgressChange(
   }
 
   return stamped;
+}
+
+export async function flushPendingDriveSync(
+  payload: BackupPayload,
+  onSyncUpdate?: (patch: Partial<SyncStatusState>) => void
+): Promise<void> {
+  if (localStorage.getItem(PENDING_DRIVE_KEY) !== '1') return;
+  const token = getCachedDriveToken();
+  if (!token || !navigator.onLine) return;
+
+  if (driveDebounceTimer !== null) {
+    window.clearTimeout(driveDebounceTimer);
+    driveDebounceTimer = null;
+  }
+
+  try {
+    const ref = await writeDriveBackup(
+      token,
+      {
+        fileId: payload.settings.driveFileId,
+        folderId: payload.settings.driveFolderId,
+        fileName: payload.settings.driveFileName,
+      },
+      payload
+    );
+    if (!payload.settings.driveFileId) {
+      payload.settings.driveFileId = ref.id;
+      await saveLocalState(payload);
+    }
+    localStorage.removeItem(PENDING_DRIVE_KEY);
+    onSyncUpdate?.({
+      driveLastSynced: Date.now(),
+      drivePending: false,
+      driveConnected: true,
+    });
+  } catch {
+    // keep pending flag for next online/startup
+  }
 }

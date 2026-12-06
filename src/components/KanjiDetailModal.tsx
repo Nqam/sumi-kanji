@@ -7,6 +7,7 @@ import { StrokePlayer } from './StrokePlayer';
 interface KanjiDetailModalProps {
   kanji: KanjiEntry;
   progress?: KanjiProgress;
+  strokeAnimSpeed?: 'slow' | 'normal' | 'fast';
   onClose: () => void;
   onSetStatus: (kanjiChar: string, status: KanjiStatus) => void;
   onPracticeDraw: (kanji: KanjiEntry) => void;
@@ -22,11 +23,25 @@ const STATUS_LABELS: Record<KanjiStatus, { label: string; cls: string }> = {
 export function KanjiDetailModal({
   kanji,
   progress,
+  strokeAnimSpeed = 'normal',
   onClose,
   onSetStatus,
   onPracticeDraw,
 }: KanjiDetailModalProps) {
   const [paths, setPaths] = useState<string[] | null>(null);
+
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [onClose]);
 
   useEffect(() => {
     let active = true;
@@ -64,7 +79,7 @@ export function KanjiDetailModal({
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           {paths ? (
-            <StrokePlayer paths={paths} size={136} autoPlay />
+            <StrokePlayer paths={paths} size={136} autoPlay speed={strokeAnimSpeed} />
           ) : (
             <div
               className="jp"

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, CheckCircle2, Cloud, HardDrive, Sparkles, X } from 'lucide-react';
-import type { KanjiEntry } from '../types/kanji';
+import type { KanjiEntry, UserSettings } from '../types/kanji';
 import type { SessionStep, StudySession } from '../lib/sessionBuilder';
 import { loadStrokesForKanjiList } from '../lib/dataLoader';
 import type { StrokeVerifyResult } from '../lib/strokeMatcher';
@@ -8,20 +8,35 @@ import type { SyncStatusState } from '../lib/syncManager';
 import { StrokePlayer } from '../components/StrokePlayer';
 import { KanjiCanvas } from '../components/KanjiCanvas';
 
+const EMPTY_PATHS: string[] = [];
+
 interface StudySessionScreenProps {
   session: StudySession;
-  showStrokeCountHint: boolean;
+  settings: Pick<
+    UserSettings,
+    | 'showStrokeCountHint'
+    | 'showGhostInPractice'
+    | 'showReadingsInDraw'
+    | 'autoAdvanceChoice'
+    | 'strokeAnimSpeed'
+    | 'hapticsEnabled'
+  >;
   sync: SyncStatusState;
-  onRecordResult: (kanjiChar: string, kind: 'draw' | 'quiz', passed: boolean, drawScore?: number) => void;
+  onRecordResult: (
+    kanjiChar: string,
+    kind: 'draw' | 'quiz',
+    passed: boolean,
+    drawScore?: number
+  ) => void;
   onMarkKnown: (kanjiChar: string) => void;
-  onCompleteSession: () => Promise<void>;
+  onCompleteSession: (countAsLesson: boolean) => Promise<void>;
   onClose: () => void;
   onNextLesson?: () => void;
 }
 
 export function StudySessionScreen({
   session,
-  showStrokeCountHint,
+  settings,
   sync,
   onRecordResult,
   onMarkKnown,
@@ -44,6 +59,10 @@ export function StudySessionScreen({
   const [drawScores, setDrawScores] = useState<number[]>([]);
   const [finished, setFinished] = useState(false);
 
+  // Prevent "Ещё раз" re-checks on the same step from inflating stats or status
+  const scoredStepIdsRef = useRef<Set<string>>(new Set());
+  const autoAdvanceTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
     setSteps(session.steps);
     setIndex(0);
@@ -53,6 +72,11 @@ export function StudySessionScreen({
     setTasksCorrect(0);
     setDrawScores([]);
     setFinished(false);
+    scoredStepIdsRef.current.clear();
+    if (autoAdvanceTimerRef.current !== null) {
+      window.clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    }
 
     let active = true;
     setLoadingStrokes(true);
@@ -68,22 +92,30 @@ export function StudySessionScreen({
       });
     return () => {
       active = false;
+      if (autoAdvanceTimerRef.current !== null) {
+        window.clearTimeout(autoAdvanceTimerRef.current);
+        autoAdvanceTimerRef.current = null;
+      }
     };
   }, [session]);
 
   const currentStep = steps[index];
   const progressPct = steps.length > 0 ? Math.round((index / steps.length) * 100) : 100;
 
-  const advance = async () => {
+  const advance = useCallback(async () => {
+    if (autoAdvanceTimerRef.current !== null) {
+      window.clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    }
     setSelectedChoice(null);
     setChoiceCorrect(null);
     if (index + 1 >= steps.length) {
       setFinished(true);
-      await onCompleteSession();
+      await onCompleteSession(session.mode === 'lesson' && tasksDone > 0);
     } else {
       setIndex((i) => i + 1);
     }
-  };
+  }, [index, steps.length, onCompleteSession, session.mode, tasksDone]);
 
   const enqueueRetryIfNeeded = (step: SessionStep) => {
     if (step.isRetry) return;
@@ -100,6 +132,10 @@ export function StudySessionScreen({
 
   const handleMarkKnownInSession = async () => {
     if (!currentStep) return;
+    if (autoAdvanceTimerRef.current !== null) {
+      window.clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    }
     const targetChar = currentStep.kanji.k;
     onMarkKnown(targetChar);
 
@@ -112,7 +148,7 @@ export function StudySessionScreen({
 
     if (index + 1 >= updated.length) {
       setFinished(true);
-      await onCompleteSession();
+      await onCompleteSession(session.mode === 'lesson' && tasksDone > 0);
     } else {
       setIndex((i) => i + 1);
     }
@@ -123,15 +159,30 @@ export function StudySessionScreen({
     const isCorrect = opt.k === currentStep.kanji.k;
     setSelectedChoice(opt.k);
     setChoiceCorrect(isCorrect);
-    setTasksDone((d) => d + 1);
-    if (isCorrect) setTasksCorrect((c) => c + 1);
-    else enqueueRetryIfNeeded(currentStep);
 
-    onRecordResult(currentStep.kanji.k, 'quiz', isCorrect);
+    if (!scoredStepIdsRef.current.has(currentStep.id)) {
+      scoredStepIdsRef.current.add(currentStep.id);
+      setTasksDone((d) => d + 1);
+      if (isCorrect) setTasksCorrect((c) => c + 1);
+      else enqueueRetryIfNeeded(currentStep);
+
+      onRecordResult(currentStep.kanji.k, 'quiz', isCorrect);
+    }
+
+    if (isCorrect && settings.autoAdvanceChoice) {
+      autoAdvanceTimerRef.current = window.setTimeout(() => {
+        void advance();
+      }, 650);
+    }
   };
 
   const handleDrawVerified = (res: StrokeVerifyResult) => {
     if (!currentStep) return;
+    if (scoredStepIdsRef.current.has(currentStep.id)) {
+      // Subsequent "Ещё раз" practice on the same step does not inflate stats
+      return;
+    }
+    scoredStepIdsRef.current.add(currentStep.id);
     setTasksDone((d) => d + 1);
     setDrawScores((arr) => [...arr, res.score]);
     if (res.passed) setTasksCorrect((c) => c + 1);
@@ -243,11 +294,21 @@ export function StudySessionScreen({
   }
 
   if (!currentStep) {
-    return null;
+    return (
+      <div className="session-shell" style={{ justifyContent: 'center' }}>
+        <div className="card" style={{ padding: 22, textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ fontWeight: 700, fontSize: 17 }}>Нет заданий в сессии</div>
+          <div className="small muted">В выбранном разделе пока нет доступных иероглифов.</div>
+          <button type="button" className="btn btn-primary btn-full" onClick={onClose}>
+            На главную
+          </button>
+        </div>
+      </div>
+    );
   }
 
   const kanji = currentStep.kanji;
-  const expectedPaths = strokesMap[kanji.k] || [];
+  const expectedPaths = strokesMap[kanji.k] ?? EMPTY_PATHS;
 
   return (
     <div className="session-shell">
@@ -288,7 +349,13 @@ export function StudySessionScreen({
                 {kanji.k}
               </div>
             ) : (
-              <StrokePlayer paths={expectedPaths} size={168} autoPlay />
+              <StrokePlayer
+                key={currentStep.id}
+                paths={expectedPaths}
+                size={168}
+                autoPlay
+                speed={settings.strokeAnimSpeed}
+              />
             )}
 
             <div style={{ textAlign: 'center' }}>
@@ -405,7 +472,7 @@ export function StudySessionScreen({
             <div style={{ fontSize: 19, fontWeight: 700, textTransform: 'capitalize', marginTop: 2 }}>
               {kanji.ru.slice(0, 3).join(', ')}
             </div>
-            {(kanji.on.length > 0 || kanji.kun.length > 0) && (
+            {settings.showReadingsInDraw && (kanji.on.length > 0 || kanji.kun.length > 0) && (
               <div className="jp small muted" style={{ marginTop: 3 }}>
                 {[...kanji.on.slice(0, 2), ...kanji.kun.slice(0, 2)].join('・')}
               </div>
@@ -418,9 +485,13 @@ export function StudySessionScreen({
             </div>
           ) : (
             <KanjiCanvas
+              key={currentStep.id}
               expectedPaths={expectedPaths}
-              initialGhost={currentStep.type === 'draw_guided'}
-              showStrokeCountHint={showStrokeCountHint}
+              initialGhost={
+                currentStep.type === 'draw_guided' ? settings.showGhostInPractice : false
+              }
+              showStrokeCountHint={settings.showStrokeCountHint}
+              hapticsEnabled={settings.hapticsEnabled}
               onVerified={handleDrawVerified}
               onContinue={advance}
             />

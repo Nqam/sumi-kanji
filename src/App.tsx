@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { BarChart3, BookOpen, Cloud, Shuffle } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BarChart3, BookOpen, Settings, Shuffle } from 'lucide-react';
 import {
   createEmptyBackup,
   type BackupPayload,
@@ -21,7 +21,9 @@ import {
   setKanjiStatus,
 } from './lib/progressUpdater';
 import {
+  flushPendingDriveSync,
   initializeSync,
+  mergeBackups,
   persistProgressChange,
   type SyncStatusState,
 } from './lib/syncManager';
@@ -32,15 +34,18 @@ import { GroupDetailScreen } from './screens/GroupDetailScreen';
 import { StudySessionScreen } from './screens/StudySessionScreen';
 import { ReviewSetupScreen } from './screens/ReviewSetupScreen';
 import { StatsScreen } from './screens/StatsScreen';
-import { SettingsSyncScreen } from './screens/SettingsSyncScreen';
+import { SettingsScreen } from './screens/SettingsScreen';
 import { KanjiDetailModal } from './components/KanjiDetailModal';
 
-type TabId = 'learn' | 'review' | 'stats' | 'sync';
+type TabId = 'learn' | 'review' | 'stats' | 'settings';
 
 export function App() {
   const [allKanji, setAllKanji] = useState<KanjiEntry[]>([]);
   const [dataError, setDataError] = useState<string | null>(null);
   const [payload, setPayload] = useState<BackupPayload>(() => loadSyncSnapshot());
+  const payloadRef = useRef<BackupPayload>(payload);
+  payloadRef.current = payload;
+
   const [sync, setSync] = useState<SyncStatusState>({
     localFileStatus: 'none',
     localFileName: '',
@@ -57,20 +62,22 @@ export function App() {
   const [selectedKanji, setSelectedKanji] = useState<KanjiEntry | null>(null);
   const [activeSession, setActiveSession] = useState<StudySession | null>(null);
 
-  // Theme application
+  // Theme, Kanji Font, and Font Scale application
   useEffect(() => {
-    const applyTheme = () => {
+    const applyAppearance = () => {
       const mode = payload.settings.theme;
       const dark =
         mode === 'dark' ||
         (mode === 'auto' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
       document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-kanji-font', payload.settings.kanjiFont);
+      document.documentElement.setAttribute('data-font-scale', payload.settings.fontScale);
     };
-    applyTheme();
+    applyAppearance();
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
-    mq?.addEventListener?.('change', applyTheme);
-    return () => mq?.removeEventListener?.('change', applyTheme);
-  }, [payload.settings.theme]);
+    mq?.addEventListener?.('change', applyAppearance);
+    return () => mq?.removeEventListener?.('change', applyAppearance);
+  }, [payload.settings.theme, payload.settings.kanjiFont, payload.settings.fontScale]);
 
   // Initial data & sync load
   useEffect(() => {
@@ -81,7 +88,9 @@ export function App() {
       );
 
     initializeSync().then(({ payload: loaded, sync: syncState }) => {
-      setPayload(loaded);
+      const merged = mergeBackups(loaded, payloadRef.current);
+      payloadRef.current = merged;
+      setPayload(merged);
       setSync(syncState);
     });
   }, []);
@@ -90,19 +99,27 @@ export function App() {
     setSync((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  // Auto-flush Drive when back online
+  // Auto-flush Drive when back online or when app moves to background
   useEffect(() => {
     const onOnline = () => {
-      if (sync.drivePending) {
-        void persistProgressChange(payload, true, updateSyncPatch);
+      void flushPendingDriveSync(payloadRef.current, updateSyncPatch);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        void flushPendingDriveSync(payloadRef.current, updateSyncPatch);
       }
     };
     window.addEventListener('online', onOnline);
-    return () => window.removeEventListener('online', onOnline);
-  }, [payload, sync.drivePending, updateSyncPatch]);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [updateSyncPatch]);
 
   const commitPayload = useCallback(
     (next: BackupPayload, immediate = false) => {
+      payloadRef.current = next;
       setPayload(next);
       return persistProgressChange(next, immediate, updateSyncPatch);
     },
@@ -111,58 +128,58 @@ export function App() {
 
   const handleUpdateSettings = useCallback(
     (patch: Partial<UserSettings>) => {
-      setPayload((prev) => {
-        const next: BackupPayload = {
-          ...prev,
-          updatedAt: Date.now(),
-          settings: { ...prev.settings, ...patch },
-        };
-        void persistProgressChange(next, false, updateSyncPatch);
-        return next;
-      });
+      const prev = payloadRef.current;
+      const next: BackupPayload = {
+        ...prev,
+        updatedAt: Date.now(),
+        settings: { ...prev.settings, ...patch },
+      };
+      payloadRef.current = next;
+      setPayload(next);
+      void persistProgressChange(next, false, updateSyncPatch);
     },
     [updateSyncPatch]
   );
 
   const handleSetKanjiStatus = useCallback(
     (kanjiChar: string, status: KanjiStatus) => {
-      setPayload((prev) => {
-        const next = setKanjiStatus(prev, kanjiChar, status);
-        void persistProgressChange(next, false, updateSyncPatch);
-        return next;
-      });
+      const next = setKanjiStatus(payloadRef.current, kanjiChar, status);
+      payloadRef.current = next;
+      setPayload(next);
+      void persistProgressChange(next, false, updateSyncPatch);
     },
     [updateSyncPatch]
   );
 
   const handleRecordTask = useCallback(
     (kanjiChar: string, kind: 'draw' | 'quiz', passed: boolean, drawScore = 0) => {
-      setPayload((prev) => {
-        const next = recordTaskOutcome(prev, kanjiChar, kind, passed, drawScore);
-        void persistProgressChange(next, false, updateSyncPatch);
-        return next;
-      });
+      const next = recordTaskOutcome(payloadRef.current, kanjiChar, kind, passed, drawScore);
+      payloadRef.current = next;
+      setPayload(next);
+      void persistProgressChange(next, false, updateSyncPatch);
     },
     [updateSyncPatch]
   );
 
-  const handleCompleteSession = useCallback(async () => {
-    let latest!: BackupPayload;
-    setPayload((prev) => {
-      latest = recordLessonCompleted(prev);
-      return latest;
-    });
-    if (latest) {
-      await persistProgressChange(latest, true, updateSyncPatch);
-    }
-  }, [updateSyncPatch]);
+  const handleCompleteSession = useCallback(
+    async (countAsLesson: boolean) => {
+      const next = countAsLesson
+        ? recordLessonCompleted(payloadRef.current)
+        : { ...payloadRef.current, updatedAt: Date.now() };
+      payloadRef.current = next;
+      setPayload(next);
+      await persistProgressChange(next, true, updateSyncPatch);
+    },
+    [updateSyncPatch]
+  );
 
   const handleGrantLocalFile = async () => {
     const granted = await requestHandlePermission();
     if (!granted) return;
     const res = await readLocalFile();
     if (res?.payload) {
-      await commitPayload(res.payload, true);
+      const merged = mergeBackups(res.payload, payloadRef.current);
+      await commitPayload(merged, true);
     }
     updateSyncPatch({
       localFileStatus: 'granted',
@@ -178,8 +195,8 @@ export function App() {
       group.title,
       groupItems,
       allKanji,
-      payload.progress,
-      payload.settings.lessonSize
+      payloadRef.current.progress,
+      payloadRef.current.settings.lessonSize
     );
     setActiveGroup(group);
     setActiveSession(session);
@@ -199,7 +216,7 @@ export function App() {
     return (
       <StudySessionScreen
         session={activeSession}
-        showStrokeCountHint={payload.settings.showStrokeCountHint}
+        settings={payload.settings}
         sync={sync}
         onRecordResult={handleRecordTask}
         onMarkKnown={(k) => handleSetKanjiStatus(k, 'known')}
@@ -279,8 +296,8 @@ export function App() {
                   const session = buildReviewSession(
                     pool,
                     allKanji,
-                    payload.progress,
-                    payload.settings,
+                    payloadRef.current.progress,
+                    payloadRef.current.settings,
                     title
                   );
                   setActiveSession(session);
@@ -297,8 +314,8 @@ export function App() {
               />
             )}
 
-            {tab === 'sync' && (
-              <SettingsSyncScreen
+            {tab === 'settings' && (
+              <SettingsScreen
                 payload={payload}
                 sync={sync}
                 onReplacePayload={async (next) => {
@@ -307,8 +324,10 @@ export function App() {
                 onUpdateSettings={handleUpdateSettings}
                 onUpdateSync={updateSyncPatch}
                 onResetAll={async () => {
-                  const empty = createEmptyBackup();
-                  empty.settings = { ...payload.settings };
+                  const now = Date.now();
+                  const empty = createEmptyBackup(now);
+                  empty.resetAt = now;
+                  empty.settings = { ...payloadRef.current.settings };
                   await commitPayload(empty, true);
                 }}
               />
@@ -344,11 +363,11 @@ export function App() {
         </button>
         <button
           type="button"
-          className={`nav-btn ${tab === 'sync' ? 'active' : ''}`}
-          onClick={() => setTab('sync')}
+          className={`nav-btn ${tab === 'settings' ? 'active' : ''}`}
+          onClick={() => setTab('settings')}
         >
-          <Cloud size={20} />
-          <span>Бэкап</span>
+          <Settings size={20} />
+          <span>Настройки</span>
         </button>
       </nav>
 
@@ -356,6 +375,7 @@ export function App() {
         <KanjiDetailModal
           kanji={selectedKanji}
           progress={payload.progress[selectedKanji.k]}
+          strokeAnimSpeed={payload.settings.strokeAnimSpeed}
           onClose={() => setSelectedKanji(null)}
           onSetStatus={handleSetKanjiStatus}
           onPracticeDraw={startPracticeSingleKanji}

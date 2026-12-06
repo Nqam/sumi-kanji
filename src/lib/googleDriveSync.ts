@@ -256,13 +256,43 @@ export async function writeDriveBackup(
     ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(targetFileId)}?uploadType=multipart&fields=id,name,modifiedTime`
     : `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime`;
 
-  const resp = await driveFetch(uploadUrl, token, {
+  let resp = await driveFetch(uploadUrl, token, {
     method: targetFileId ? 'PATCH' : 'POST',
     headers: {
       'Content-Type': `multipart/related; boundary=${boundary}`,
     },
     body,
   });
+
+  // Self-heal if user manually deleted the backup file on Google Drive
+  if (resp.status === 404 && targetFileId) {
+    const createMetadata: Record<string, unknown> = {
+      name: fileName,
+      mimeType: 'application/json',
+    };
+    if (folderId && folderId !== 'root') {
+      createMetadata.parents = [folderId];
+    }
+    const createBody =
+      `--${boundary}\r\n` +
+      `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+      `${JSON.stringify(createMetadata)}\r\n` +
+      `--${boundary}\r\n` +
+      `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+      `${JSON.stringify(payload, null, 2)}\r\n` +
+      `--${boundary}--`;
+    resp = await driveFetch(
+      'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime',
+      token,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': `multipart/related; boundary=${boundary}`,
+        },
+        body: createBody,
+      }
+    );
+  }
 
   if (!resp.ok) {
     throw new Error(`Ошибка сохранения на Google Диск (${resp.status})`);

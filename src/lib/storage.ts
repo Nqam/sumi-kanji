@@ -34,6 +34,7 @@ export function normalizeBackupPayload(raw: unknown): BackupPayload | null {
     version: 1,
     app: 'sumi-kanji',
     updatedAt: typeof obj.updatedAt === 'number' ? obj.updatedAt : Date.now(),
+    ...(typeof obj.resetAt === 'number' ? { resetAt: obj.resetAt } : {}),
     settings: {
       ...DEFAULT_SETTINGS,
       ...(obj.settings || {}),

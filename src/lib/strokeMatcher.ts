@@ -90,10 +90,19 @@ function blendNormalizedStrokes(strokes: Point[][], refBox: BBox): Point[][] {
   );
 }
 
+function polylineLength(pts: Point[]): number {
+  let len = 0;
+  for (let i = 1; i < pts.length; i++) {
+    len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  }
+  return len;
+}
+
 function cosineSim(ax: number, ay: number, bx: number, by: number): number {
   const magA = Math.hypot(ax, ay);
   const magB = Math.hypot(bx, by);
-  if (magA < 1e-4 || magB < 1e-4) return 1;
+  if (magA < 1e-4 && magB < 1e-4) return 1;
+  if (magA < 1e-4 || magB < 1e-4) return Math.max(magA, magB) >= 4 ? 0 : 0.7;
   return (ax * bx + ay * by) / (magA * magB);
 }
 
@@ -108,14 +117,24 @@ function scoreStrokePair(user: Point[], ref: Point[]): number {
   }
   const meanDist = distSum / n;
 
-  // 2. Overall start->end direction cosine similarity
+  // 2. Distance score: ~100 at 0px, ~65 at 14px, ~36 at 20px, ~12 at 30px
+  const distScore = 100 * Math.exp(-Math.pow(meanDist / 20, 1.7));
+
+  // 3. Anti-dot & stroke length ratio check
+  const userLen = polylineLength(user);
+  const refLen = polylineLength(ref);
+  if (refLen >= 8 && userLen < Math.max(4, refLen * 0.22)) {
+    return Math.min(15, Math.round(distScore * 0.15));
+  }
+
+  // 4. Overall start->end direction cosine similarity
   const uDx = user[user.length - 1].x - user[0].x;
   const uDy = user[user.length - 1].y - user[0].y;
   const rDx = ref[ref.length - 1].x - ref[0].x;
   const rDy = ref[ref.length - 1].y - ref[0].y;
   const endDirCos = cosineSim(uDx, uDy, rDx, rDy);
 
-  // 3. Local segment tangent cosine similarity (catches curved/hooked strokes drawn backwards)
+  // 5. Local segment tangent cosine similarity (catches curved/hooked strokes drawn backwards)
   let segCosSum = 0;
   let segCount = 0;
   const step = 4;
@@ -130,20 +149,31 @@ function scoreStrokePair(user: Point[], ref: Point[]): number {
   const segDirCos = segCount > 0 ? segCosSum / segCount : endDirCos;
   const dirCos = 0.55 * endDirCos + 0.45 * segDirCos;
 
-  // Distance score: ~100 at 0px, ~65 at 14px, ~36 at 20px, ~12 at 30px
-  const distScore = 100 * Math.exp(-Math.pow(meanDist / 20, 1.7));
-
-  // Direction multiplier: strongly penalize reversed or perpendicular strokes
+  // Direction multiplier: strongly penalize reversed or perpendicular strokes (skip harsh penalty on tiny <9px ticks/dots)
   let dirFactor = 1;
-  if (dirCos < -0.15) {
-    dirFactor = 0.2;
-  } else if (dirCos < 0.35) {
-    dirFactor = 0.45 + 0.55 * Math.max(0, dirCos);
+  if (refLen >= 9) {
+    if (dirCos < -0.15) {
+      dirFactor = 0.2;
+    } else if (dirCos < 0.35) {
+      dirFactor = 0.45 + 0.55 * Math.max(0, dirCos);
+    } else {
+      dirFactor = 0.72 + 0.28 * dirCos;
+    }
   } else {
-    dirFactor = 0.72 + 0.28 * dirCos;
+    dirFactor = 0.68 + 0.32 * Math.max(0, dirCos);
   }
 
-  return Math.round(Math.max(0, Math.min(100, distScore * dirFactor)));
+  let lengthFactor = 1;
+  if (refLen >= 8) {
+    const ratio = userLen / Math.max(refLen, 1e-4);
+    if (ratio < 0.45) {
+      lengthFactor = Math.max(0.25, ratio / 0.45);
+    } else if (ratio > 2.3) {
+      lengthFactor = Math.max(0.35, 2.3 / ratio);
+    }
+  }
+
+  return Math.round(Math.max(0, Math.min(100, distScore * dirFactor * lengthFactor)));
 }
 
 function gradeFromScore(score: number): StrokeGrade {
@@ -230,7 +260,6 @@ export function verifyKanjiDrawing(
   // In-order matching
   const inOrderScores = userNorm.map((u, i) => scoreStrokePair(u, refSampled[i]));
   const inOrderAvg = inOrderScores.reduce((a, b) => a + b, 0) / expectedCount;
-  const inOrderMin = Math.min(...inOrderScores);
 
   // Greedy best-assignment matching to detect swapped stroke order
   const usedRef = new Set<number>();
@@ -254,11 +283,15 @@ export function verifyKanjiDrawing(
   const isOrderSwapped = bestOrderAvg - inOrderAvg >= 12 && bestOrderAvg >= 68;
   const finalScores = isOrderSwapped ? bestOrderScores : inOrderScores;
   const finalAvg = Math.round(isOrderSwapped ? bestOrderAvg : inOrderAvg);
-  const finalMin = Math.min(...finalScores);
+  const sortedScores = [...finalScores].sort((a, b) => a - b);
+  const finalMin = sortedScores[0] ?? 0;
+  const robustMin = expectedCount >= 10 ? (sortedScores[1] ?? finalMin) : finalMin;
 
   const passed = isOrderSwapped
-    ? bestOrderAvg >= 68 && finalMin >= 35
-    : inOrderAvg >= 60 && inOrderMin >= 32;
+    ? bestOrderAvg >= 68 && robustMin >= 35
+    : expectedCount >= 10
+    ? inOrderAvg >= 60 && (finalMin >= 32 || (inOrderAvg >= 62 && robustMin >= 32))
+    : inOrderAvg >= 60 && finalMin >= 32;
 
   const strokeResults: StrokeMatchDetail[] = finalScores.map((sc, index) => ({
     index,

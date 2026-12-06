@@ -59,6 +59,12 @@ export interface UserSettings {
   sortMode: SortMode;
   lessonSize: number;
   theme: 'light' | 'dark' | 'auto';
+  kanjiFont: 'sans' | 'serif' | 'brush';
+  fontScale: 'compact' | 'normal' | 'large';
+  strokeAnimSpeed: 'slow' | 'normal' | 'fast';
+  autoAdvanceChoice: boolean;
+  showReadingsInDraw: boolean;
+  hapticsEnabled: boolean;
   showGhostInPractice: boolean;
   showStrokeCountHint: boolean;
   reviewIncludeKnown: boolean;
@@ -78,6 +84,7 @@ export interface BackupPayload {
   version: 1;
   app: 'sumi-kanji';
   updatedAt: number;
+  resetAt?: number;
   settings: UserSettings;
   stats: GlobalStats;
   progress: Record<string, KanjiProgress>;
@@ -92,6 +99,12 @@ export const DEFAULT_SETTINGS: UserSettings = {
   sortMode: 'grade',
   lessonSize: 5,
   theme: 'auto',
+  kanjiFont: 'sans',
+  fontScale: 'normal',
+  strokeAnimSpeed: 'normal',
+  autoAdvanceChoice: false,
+  showReadingsInDraw: true,
+  hapticsEnabled: true,
   showGhostInPractice: false,
   showStrokeCountHint: true,
   reviewIncludeKnown: true,

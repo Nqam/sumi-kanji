@@ -77,7 +77,14 @@ export async function readLocalFile(): Promise<{
   return { payload: parsed, fileName: handle.name };
 }
 
-export async function writeLocalFile(payload: BackupPayload): Promise<string | null> {
+let isWritingLocal = false;
+let pendingLocalPayload: BackupPayload | null = null;
+let pendingLocalResolvers: Array<{
+  resolve: (name: string | null) => void;
+  reject: (err: unknown) => void;
+}> = [];
+
+async function performWriteLocalFile(payload: BackupPayload): Promise<string | null> {
   const handle = (await loadFileHandle()) as HandleWithPermissions | null;
   if (!handle) return null;
   const perm = handle.queryPermission
@@ -89,6 +96,37 @@ export async function writeLocalFile(payload: BackupPayload): Promise<string | n
   await writable.write(JSON.stringify(payload, null, 2));
   await writable.close();
   return handle.name;
+}
+
+export function writeLocalFile(payload: BackupPayload): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    pendingLocalPayload = payload;
+    pendingLocalResolvers.push({ resolve, reject });
+
+    if (isWritingLocal) return;
+
+    const drain = async () => {
+      isWritingLocal = true;
+      try {
+        while (pendingLocalPayload) {
+          const nextPayload = pendingLocalPayload;
+          const batchResolvers = pendingLocalResolvers;
+          pendingLocalPayload = null;
+          pendingLocalResolvers = [];
+          try {
+            const name = await performWriteLocalFile(nextPayload);
+            batchResolvers.forEach((r) => r.resolve(name));
+          } catch (err) {
+            batchResolvers.forEach((r) => r.reject(err));
+          }
+        }
+      } finally {
+        isWritingLocal = false;
+      }
+    };
+
+    void drain();
+  });
 }
 
 export async function chooseNewLocalFile(payload: BackupPayload): Promise<string> {

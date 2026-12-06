@@ -70,4 +70,30 @@ describe('sessionBuilder', () => {
     });
     expect(withoutKnown.kanjiList.map((k) => k.k)).toEqual(['二']);
   });
+
+  it('never returns empty steps when all kanji in a group are already known', () => {
+    const progress: Record<string, KanjiProgress> = {
+      '一': makeProg('known'),
+      '二': makeProg('known'),
+      '三': makeProg('known'),
+      '日': makeProg('known'),
+      '月': makeProg('known'),
+    };
+    const session = buildLessonSession('1 класс', SAMPLE_KANJI, SAMPLE_KANJI, progress, 3);
+    expect(session.kanjiList.length).toBeGreaterThan(0);
+    expect(session.steps.length).toBeGreaterThan(0);
+  });
+
+  it('avoids Russian word overlap between target and distractors', () => {
+    const pool: KanjiEntry[] = [
+      { k: '学', g: 1, j: 5, s: 8, f: 1, ru: ['учиться', 'наука'], en: ['study'], on: ['ガク'], kun: ['まな.ぶ'] },
+      { k: '習', g: 3, j: 4, s: 11, f: 2, ru: ['учиться', 'обычай'], en: ['learn'], on: ['シュウ'], kun: ['なら.う'] },
+      { k: '山', g: 1, j: 5, s: 3, f: 3, ru: ['гора'], en: ['mountain'], on: ['サン'], kun: ['やま'] },
+      { k: '川', g: 1, j: 5, s: 3, f: 4, ru: ['река'], en: ['river'], on: ['セン'], kun: ['かわ'] },
+      { k: '火', g: 1, j: 5, s: 4, f: 5, ru: ['огонь'], en: ['fire'], on: ['カ'], kun: ['ひ'] },
+    ];
+    const session = buildLessonSession('Тест', [pool[0]], pool, {}, 1);
+    const choiceStep = session.steps.find((s) => s.type === 'choice_meaning_to_kanji');
+    expect(choiceStep?.options?.map((o) => o.k)).not.toContain('習');
+  });
 });

@@ -1,4 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { KanjiEntry } from '../../types/kanji';
 import { verifyKanjiDrawing } from '../strokeMatcher';
 import { sampleSvgPath } from '../svgPathSampler';
 
@@ -62,5 +65,44 @@ describe('strokeMatcher', () => {
     const reversedNi = KANJI_NI.map((d) => sampleSvgPath(d, 24).reverse());
     const res = verifyKanjiDrawing(reversedNi, KANJI_NI);
     expect(res.passed).toBe(false);
+  });
+
+  it('passes all 2136 kanji on exact & wobbled draws and rejects single-dot taps', () => {
+    const dataDir = path.resolve(__dirname, '../../../public/data');
+    const entries = JSON.parse(
+      fs.readFileSync(path.join(dataDir, 'kanji.json'), 'utf8')
+    ) as KanjiEntry[];
+    const chunks: Record<number, Record<string, string[]>> = {};
+    for (const g of [1, 2, 3, 4, 5, 6, 8]) {
+      chunks[g] = JSON.parse(
+        fs.readFileSync(path.join(dataDir, `strokes-g${g}.json`), 'utf8')
+      );
+    }
+
+    let exactFailures = 0;
+    let wobbleFailures = 0;
+    let dotFalsePositives = 0;
+
+    for (const e of entries) {
+      const paths = chunks[e.g][e.k];
+      const sampled = paths.map((d) => sampleSvgPath(d, 24));
+
+      if (!verifyKanjiDrawing(sampled, paths).passed) exactFailures++;
+
+      const wobbled = sampled.map((s, si) =>
+        s.map((p, pi) => ({
+          x: p.x * 0.82 + 9 + Math.sin(pi * 0.25 + si) * 2.2,
+          y: p.y * 0.82 + 7 + Math.cos(pi * 0.25 + si) * 2.2,
+        }))
+      );
+      if (!verifyKanjiDrawing(wobbled, paths).passed) wobbleFailures++;
+
+      const dots = sampled.map((s) => [s[12]]);
+      if (verifyKanjiDrawing(dots, paths).passed) dotFalsePositives++;
+    }
+
+    expect(exactFailures).toBe(0);
+    expect(wobbleFailures).toBe(0);
+    expect(dotFalsePositives).toBe(0);
   });
 });

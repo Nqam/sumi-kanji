@@ -6,7 +6,14 @@ interface StrokePlayerProps {
   size?: number;
   autoPlay?: boolean;
   showNumbers?: boolean;
+  speed?: 'slow' | 'normal' | 'fast';
 }
+
+const SPEED_MS = {
+  slow: 720,
+  normal: 460,
+  fast: 260,
+};
 
 function getPathStartPoint(d: string): { x: number; y: number } | null {
   const m = d.match(/^[Mm]\s*([-+]?\d*\.?\d+)[\s,]*([-+]?\d*\.?\d+)/);
@@ -19,9 +26,11 @@ export function StrokePlayer({
   size = 156,
   autoPlay = true,
   showNumbers = true,
+  speed = 'normal',
 }: StrokePlayerProps) {
   const [visibleCount, setVisibleCount] = useState<number>(autoPlay ? 0 : paths.length);
   const [playing, setPlaying] = useState<boolean>(autoPlay);
+  const stepMs = SPEED_MS[speed];
 
   useEffect(() => {
     setVisibleCount(autoPlay ? 0 : paths.length);
@@ -36,9 +45,9 @@ export function StrokePlayer({
     }
     const timer = window.setTimeout(() => {
       setVisibleCount((c) => c + 1);
-    }, 460);
+    }, stepMs);
     return () => window.clearTimeout(timer);
-  }, [playing, visibleCount, paths.length]);
+  }, [playing, visibleCount, paths.length, stepMs]);
 
   const handleReplay = () => {
     setVisibleCount(0);
@@ -112,7 +121,7 @@ export function StrokePlayer({
                 pathLength={100}
                 strokeDasharray="100"
                 style={{
-                  animation: 'sumiStrokeDraw 0.42s ease-out forwards',
+                  animation: `sumiStrokeDraw ${Math.round(stepMs * 0.9)}ms ease-out forwards`,
                 }}
               />
             );

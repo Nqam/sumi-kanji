@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyBackup, type KanjiProgress } from '../../types/kanji';
+import { getDisplayStreak, getLocalDateKey } from '../progressUpdater';
 import { mergeBackups } from '../syncManager';
 
 function makeProg(status: KanjiProgress['status'], updatedAt: number): KanjiProgress {
@@ -42,5 +43,35 @@ describe('syncManager mergeBackups', () => {
     expect(merged.progress['日']?.status).toBe('known');
     expect(merged.progress['月']?.status).toBe('learning');
     expect(merged.progress['火']?.status).toBe('mastered');
+  });
+
+  it('respects resetAt tombstone so older cloud backups do not resurrect wiped progress', () => {
+    const localReset = createEmptyBackup(8000);
+    localReset.resetAt = 8000;
+
+    const olderDrive = createEmptyBackup(5000);
+    olderDrive.progress['日'] = makeProg('mastered', 5000);
+    olderDrive.stats.totalTasks = 10;
+
+    const merged = mergeBackups(localReset, olderDrive);
+    expect(Object.keys(merged.progress)).toHaveLength(0);
+    expect(merged.stats.totalTasks).toBe(0);
+    expect(merged.resetAt).toBe(8000);
+  });
+
+  it('computes active display streak accurately when days are skipped', () => {
+    const now = new Date('2026-12-06T12:00:00').getTime();
+    const today = getLocalDateKey(now);
+    const twoDaysAgo = getLocalDateKey(now - 2 * 86_400_000);
+
+    const active = createEmptyBackup(now);
+    active.stats.currentStreak = 5;
+    active.stats.lastStudyDate = today;
+    expect(getDisplayStreak(active.stats, now)).toBe(5);
+
+    const stale = createEmptyBackup(now);
+    stale.stats.currentStreak = 5;
+    stale.stats.lastStudyDate = twoDaysAgo;
+    expect(getDisplayStreak(stale.stats, now)).toBe(0);
   });
 });

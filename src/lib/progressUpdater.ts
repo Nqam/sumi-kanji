@@ -1,4 +1,4 @@
-import type { BackupPayload, KanjiProgress, KanjiStatus } from '../types/kanji';
+import type { BackupPayload, GlobalStats, KanjiProgress, KanjiStatus } from '../types/kanji';
 
 export function getLocalDateKey(ts = Date.now()): string {
   const d = new Date(ts);
@@ -13,6 +13,18 @@ function getPreviousDateKey(dateKey: string): string {
   const dt = new Date(y, m - 1, d);
   dt.setDate(dt.getDate() - 1);
   return getLocalDateKey(dt.getTime());
+}
+
+/**
+ * Return the active study streak for UI display: 0 if the user missed yesterday and hasn't studied today yet.
+ */
+export function getDisplayStreak(stats: GlobalStats, now = Date.now()): number {
+  if (!stats.lastStudyDate || stats.currentStreak <= 0) return 0;
+  const today = getLocalDateKey(now);
+  if (stats.lastStudyDate === today || stats.lastStudyDate === getPreviousDateKey(today)) {
+    return stats.currentStreak;
+  }
+  return 0;
 }
 
 export function getOrCreateKanjiProgress(

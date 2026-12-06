@@ -12,7 +12,7 @@ body {
   background-color: var(--bg);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: var(--font-size-base);
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   overscroll-behavior-y: contain;
@@ -320,7 +320,7 @@ button {
   justify-content: center;
   position: relative;
   font-family: var(--font-jp);
-  font-size: 26px;
+  font-size: var(--kanji-tile-size);
   font-weight: 500;
   transition: transform 0.1s ease, border-color 0.15s ease, background-color 0.15s ease;
 }
@@ -434,6 +434,7 @@ button {
   overflow: hidden;
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .canvas-grid-svg {

@@ -7,6 +7,7 @@ interface KanjiCanvasProps {
   expectedPaths: string[];
   initialGhost?: boolean;
   showStrokeCountHint?: boolean;
+  hapticsEnabled?: boolean;
   onVerified: (result: StrokeVerifyResult) => void;
   onContinue?: () => void;
   continueLabel?: string;
@@ -18,6 +19,7 @@ export function KanjiCanvas({
   expectedPaths,
   initialGhost = false,
   showStrokeCountHint = true,
+  hapticsEnabled = true,
   onVerified,
   onContinue,
   continueLabel = 'Далее',
@@ -178,6 +180,9 @@ export function KanjiCanvas({
   const handleCheck = () => {
     const res = verifyKanjiDrawing(strokesRef.current, expectedPaths);
     setResult(res);
+    if (hapticsEnabled && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(res.passed ? 14 : [20, 35, 20]);
+    }
     onVerified(res);
   };
 
@@ -244,6 +249,7 @@ export function KanjiCanvas({
           onPointerMove={handlePointerMove}
           onPointerUp={finishPointer}
           onPointerCancel={finishPointer}
+          onLostPointerCapture={finishPointer}
         />
       </div>
 

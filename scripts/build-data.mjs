@@ -70,7 +70,7 @@ function splitMeanings(raw) {
   if (!raw) return [];
   return raw
     .split(/[;|]/)
-    .map((s) => s.trim())
+    .map((s) => s.trim().replace(/[:;,.\s]+$/g, ''))
     .filter(Boolean);
 }
 
