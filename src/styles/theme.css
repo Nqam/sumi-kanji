@@ -26,17 +26,17 @@
   --radius-md: 14px;
   --radius-lg: 20px;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-jp: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Yu Gothic', sans-serif;
+  --font-jp: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Noto Sans CJK JP', 'Meiryo', sans-serif;
   --font-size-base: 15px;
   --kanji-tile-size: 26px;
 }
 
 [data-kanji-font='serif'] {
-  --font-jp: 'Noto Serif JP', 'Yu Mincho', 'Hiragino Mincho ProN', serif;
+  --font-jp: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif CJK JP', Georgia, serif;
 }
 
 [data-kanji-font='brush'] {
-  --font-jp: 'Klee One', 'Noto Sans JP', cursive, sans-serif;
+  --font-jp: 'Klee One', 'Hiragino Sans', 'Yu Gothic', cursive, sans-serif;
 }
 
 [data-font-scale='compact'] {

@@ -77,7 +77,12 @@ export function MiniGameScreen({
   return (
     <div className="session-shell">
       <div className="session-topbar">
-        <button type="button" className="btn btn-ghost" onClick={onClose} aria-label="Выйти">
+        <button
+          type="button"
+          className="session-close-btn"
+          onClick={onClose}
+          aria-label="Выйти"
+        >
           <X size={20} />
         </button>
         <div style={{ flex: 1, fontWeight: 700, fontSize: 15 }}>
@@ -458,7 +463,7 @@ function SharpEyeMiniGame({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div className="card" style={{ textAlign: 'center', padding: '16px 14px' }}>
+      <div className="card sharp-eye-prompt-card" style={{ textAlign: 'center', padding: '16px 14px' }}>
         <div className="row-between" style={{ marginBottom: 6 }}>
           <span className="pill">Раунд {idx + 1} / {rounds.length}</span>
           <span className="pill success">Верно: {correctCount}</span>
@@ -703,7 +708,7 @@ function BlitzMiniGame({
 
       {mode === 'choice' && choiceQuestion && currentKanji && (
         <div className="session-split">
-          <div className="card" style={{ textAlign: 'center', padding: '22px 16px' }}>
+          <div className="card blitz-prompt-card" style={{ textAlign: 'center', padding: '18px 16px' }}>
             <div className="small muted" style={{ marginBottom: 6 }}>
               {choiceQuestion.isMeaningToKanji ? 'Выберите иероглиф' : 'Выберите значение'}
             </div>
@@ -712,7 +717,7 @@ function BlitzMiniGame({
                 {currentKanji.ru.slice(0, 3).join(', ')}
               </div>
             ) : (
-              <div className="jp" style={{ fontSize: 64, fontWeight: 500, lineHeight: 1.15 }}>
+              <div className="jp" style={{ fontSize: 64, fontWeight: 500, lineHeight: 1 }}>
                 {currentKanji.k}
               </div>
             )}

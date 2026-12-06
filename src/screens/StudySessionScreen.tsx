@@ -433,7 +433,12 @@ export function StudySessionScreen({
     <div className="session-shell" data-study-scale={studyScale}>
       {/* Top Bar */}
       <div className="session-topbar">
-        <button type="button" className="btn btn-ghost" onClick={onClose} aria-label="Выйти">
+        <button
+          type="button"
+          className="session-close-btn"
+          onClick={onClose}
+          aria-label="Выйти"
+        >
           <X size={20} />
         </button>
         <div className="progress-track" style={{ flex: 1 }}>
