@@ -1170,3 +1170,57 @@ button {
   place-items: center;
   flex-shrink: 0;
 }
+
+/* Settings collapsible accordion cards */
+.settings-accordion {
+  padding: 0;
+  overflow: hidden;
+}
+
+.settings-accordion-trigger {
+  width: 100%;
+  padding: 13px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  transition: background-color 0.15s ease;
+}
+
+.settings-accordion-trigger:active {
+  background: var(--surface-muted);
+}
+
+.settings-accordion-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.settings-accordion-summary {
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings-accordion-chevron {
+  color: var(--ink-secondary);
+  transition: transform 0.18s ease;
+}
+
+.settings-accordion.open .settings-accordion-chevron {
+  transform: rotate(180deg);
+}
+
+.settings-accordion-body {
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}

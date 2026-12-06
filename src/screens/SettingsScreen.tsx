@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  ChevronDown,
   Cloud,
   Download,
   ExternalLink,
   FolderPlus,
   HardDrive,
   HelpCircle,
+  Layers,
   Palette,
   RefreshCw,
   Sliders,
@@ -75,6 +77,63 @@ function ToggleRow({ title, subtitle, checked, onToggle }: ToggleRowProps) {
   );
 }
 
+interface SettingsAccordionSectionProps {
+  icon: ReactNode;
+  iconBg?: string;
+  iconColor?: string;
+  title: string;
+  summary: string;
+  badge?: ReactNode;
+  open: boolean;
+  onToggle: () => void;
+  spanFull?: boolean;
+  children: ReactNode;
+}
+
+function SettingsAccordionSection({
+  icon,
+  iconBg = 'var(--surface-muted)',
+  iconColor = 'var(--accent)',
+  title,
+  summary,
+  badge,
+  open,
+  onToggle,
+  spanFull = false,
+  children,
+}: SettingsAccordionSectionProps) {
+  return (
+    <div
+      className={`card settings-accordion ${open ? 'open' : ''} ${spanFull ? 'tablet-span-full' : ''}`}
+    >
+      <button
+        type="button"
+        className="settings-accordion-trigger"
+        aria-expanded={open}
+        onClick={onToggle}
+      >
+        <div className="row" style={{ gap: 10, minWidth: 0, flex: 1 }}>
+          <div
+            className="settings-accordion-icon"
+            style={{ background: iconBg, color: iconColor }}
+          >
+            {icon}
+          </div>
+          <div style={{ minWidth: 0, textAlign: 'left' }}>
+            <div style={{ fontWeight: 700, fontSize: 15, lineHeight: 1.25 }}>{title}</div>
+            <div className="small muted settings-accordion-summary">{summary}</div>
+          </div>
+        </div>
+        <div className="row" style={{ gap: 8, flexShrink: 0 }}>
+          {badge}
+          <ChevronDown size={18} className="settings-accordion-chevron" />
+        </div>
+      </button>
+      {open && <div className="settings-accordion-body">{children}</div>}
+    </div>
+  );
+}
+
 export function SettingsScreen({
   payload,
   sync,
@@ -105,9 +164,32 @@ export function SettingsScreen({
   const [driveFiles, setDriveFiles] = useState<DriveFileRef[]>([]);
   const [newFolderName, setNewFolderName] = useState('');
   const [showDriveHelp, setShowDriveHelp] = useState(false);
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
+
+  const toggleSection = (id: string) => {
+    setOpenSections((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const fsSupported = supportsFileSystemAccess();
   const s = payload.settings;
+
+  const themeLabel = s.theme === 'auto' ? 'Авто' : s.theme === 'light' ? 'Светлая' : 'Тёмная';
+  const fontLabel =
+    s.kanjiFont === 'sans' ? 'Готический' : s.kanjiFont === 'serif' ? 'Книжный' : 'Рукописный';
+  const scaleLabel =
+    s.fontScale === 'compact' ? 'Компактный' : s.fontScale === 'normal' ? 'Стандарт' : 'Крупный';
+  const speedLabel =
+    s.strokeAnimSpeed === 'slow' ? 'Медленно' : s.strokeAnimSpeed === 'normal' ? 'Норма' : 'Быстро';
+  const enabledExercisesCount = [
+    s.lessonIncludeStepByStep,
+    s.lessonIncludeComplete,
+    s.lessonIncludeFlash,
+    s.lessonIncludeDrawInWord,
+    s.lessonIncludeWordGap,
+    s.lessonIncludeReading,
+    s.lessonIncludeStrokeOrder,
+    s.lessonIncludeMatchPairs,
+  ].filter(Boolean).length;
 
   const commitClientId = () => {
     const trimmed = clientIdDraft.trim();
@@ -316,11 +398,15 @@ export function SettingsScreen({
       )}
 
       {/* 1. Appearance & Fonts */}
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div className="row" style={{ gap: 8 }}>
-          <Palette size={18} color="var(--accent)" />
-          <span style={{ fontWeight: 700, fontSize: 15 }}>Оформление и шрифты</span>
-        </div>
+      <SettingsAccordionSection
+        icon={<Palette size={18} />}
+        iconBg="var(--accent-soft)"
+        iconColor="var(--accent)"
+        title="Оформление и шрифты"
+        summary={`${themeLabel} · ${fontLabel} · ${scaleLabel}`}
+        open={Boolean(openSections.appearance)}
+        onToggle={() => toggleSection('appearance')}
+      >
 
         <div>
           <div className="small muted" style={{ marginBottom: 6 }}>
@@ -396,14 +482,18 @@ export function SettingsScreen({
             ))}
           </div>
         </div>
-      </div>
+      </SettingsAccordionSection>
 
       {/* 2. Learning & Interaction */}
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
-        <div className="row" style={{ gap: 8 }}>
-          <Sliders size={18} color="var(--learning)" />
-          <span style={{ fontWeight: 700, fontSize: 15 }}>Обучение и взаимодействие</span>
-        </div>
+      <SettingsAccordionSection
+        icon={<Sliders size={18} />}
+        iconBg="var(--learning-soft)"
+        iconColor="var(--learning)"
+        title="Обучение и взаимодействие"
+        summary={`${s.lessonSize} кандзи в уроке · анимация: ${speedLabel}`}
+        open={Boolean(openSections.learning)}
+        onToggle={() => toggleSection('learning')}
+      >
 
         <div>
           <div className="small muted" style={{ marginBottom: 6 }}>
@@ -481,14 +571,19 @@ export function SettingsScreen({
           checked={s.hapticsEnabled}
           onToggle={() => onUpdateSettings({ hapticsEnabled: !s.hapticsEnabled })}
         />
-      </div>
+      </SettingsAccordionSection>
 
       {/* 2b. Lesson Exercise Types */}
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div>
-          <h3 style={{ margin: 0, fontSize: 15 }}>Типы заданий в уроках</h3>
-          <div className="small muted">Настройте, какие упражнения включать в уроки</div>
-        </div>
+      <SettingsAccordionSection
+        icon={<Layers size={18} />}
+        iconBg="var(--success-soft)"
+        iconColor="var(--success)"
+        title="Типы заданий в уроках"
+        summary={`Активно упражнений: ${enabledExercisesCount} из 8`}
+        badge={<span className="pill">{enabledExercisesCount}/8</span>}
+        open={Boolean(openSections.exercises)}
+        onToggle={() => toggleSection('exercises')}
+      >
 
         <ToggleRow
           title="Черта за чертой"
@@ -552,15 +647,16 @@ export function SettingsScreen({
             onUpdateSettings({ lessonIncludeMatchPairs: !s.lessonIncludeMatchPairs })
           }
         />
-      </div>
+      </SettingsAccordionSection>
 
       {/* 3. Backup & Sync */}
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div className="row-between">
-          <div className="row" style={{ gap: 8 }}>
-            <HardDrive size={18} color="var(--accent)" />
-            <span style={{ fontWeight: 700, fontSize: 15 }}>Локальный файл (Приоритет #1)</span>
-          </div>
+      <SettingsAccordionSection
+        icon={<HardDrive size={18} />}
+        iconBg="var(--accent-soft)"
+        iconColor="var(--accent)"
+        title="Локальный файл и бэкап"
+        summary={sync.localFileName || 'Экспорт и импорт .json (Приоритет #1)'}
+        badge={
           <span className={`pill ${sync.localFileStatus === 'granted' ? 'success' : ''}`}>
             {sync.localFileStatus === 'granted'
               ? `Подключён (${formatTime(sync.localLastSynced)})`
@@ -570,7 +666,10 @@ export function SettingsScreen({
               ? 'Не выбран'
               : 'Через экспорт'}
           </span>
-        </div>
+        }
+        open={Boolean(openSections.local)}
+        onToggle={() => toggleSection('local')}
+      >
 
         <div className="small muted">
           Сохраняются весь прогресс, статистика и все настройки (тема, шрифты, обучение, повтор и синхронизация). Приоритет: <strong>Локальный файл</strong> → Память устройства → Google Диск.
@@ -638,19 +737,25 @@ export function SettingsScreen({
             Отвязать локальный файл
           </button>
         )}
-      </div>
+      </SettingsAccordionSection>
 
       {/* Google Drive Section */}
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div className="row-between">
-          <div className="row" style={{ gap: 8 }}>
-            <Cloud size={18} color="var(--learning)" />
-            <span style={{ fontWeight: 700, fontSize: 15 }}>Google Диск</span>
-          </div>
+      <SettingsAccordionSection
+        icon={<Cloud size={18} />}
+        iconBg="var(--learning-soft)"
+        iconColor="var(--learning)"
+        title="Google Диск"
+        summary={
+          sync.driveConnected ? `Папка: ${s.driveFolderName}` : 'Облачная синхронизация бэкапа'
+        }
+        badge={
           <span className={`pill ${sync.driveConnected ? 'success' : ''}`}>
             {sync.driveConnected ? `Подключён (${formatTime(sync.driveLastSynced)})` : 'Отключён'}
           </span>
-        </div>
+        }
+        open={Boolean(openSections.drive)}
+        onToggle={() => toggleSection('drive')}
+      >
 
         <div>
           <div className="row-between" style={{ marginBottom: 4 }}>
@@ -827,10 +932,19 @@ export function SettingsScreen({
             </div>
           </>
         )}
-      </div>
+      </SettingsAccordionSection>
 
       {/* 4. Reset */}
-      <div className="card tablet-span-full">
+      <SettingsAccordionSection
+        icon={<Trash2 size={18} />}
+        iconBg="var(--danger-soft)"
+        iconColor="var(--danger)"
+        title="Данные и сброс"
+        summary="Сброс всего прогресса и статистики"
+        open={Boolean(openSections.reset)}
+        onToggle={() => toggleSection('reset')}
+        spanFull
+      >
         <button
           type="button"
           className="btn btn-ghost btn-full"
@@ -844,7 +958,7 @@ export function SettingsScreen({
           <Trash2 size={15} />
           <span>Сбросить весь прогресс</span>
         </button>
-      </div>
+      </SettingsAccordionSection>
 
       {/* Developer Attribution Footer */}
       <footer
