@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sumi-kanji-v19';
+const CACHE_NAME = 'sumi-kanji-v20';
 const BASE = '/sumi-kanji/';
 
 self.addEventListener('install', (event) => {
@@ -70,16 +70,36 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for HTML shell, fallback to cache when offline
+  // Stale-While-Revalidate for HTML shell & navigation: instant cached boot + background update
   event.respondWith(
-    fetch(request, { cache: 'no-cache' })
-      .then((resp) => {
-        if (resp.ok && url.pathname.startsWith(BASE)) {
-          const copy = resp.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-        }
-        return resp;
-      })
-      .catch(() => caches.match(request).then((c) => c || caches.match(`${BASE}index.html`)))
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const cached =
+        (await cache.match(request, { ignoreSearch: true })) ||
+        (request.mode === 'navigate'
+          ? (await cache.match(`${BASE}index.html`)) || (await cache.match(BASE))
+          : undefined);
+
+      const networkPromise = fetch(request, { cache: 'no-cache' })
+        .then((resp) => {
+          if (resp.ok && url.pathname.startsWith(BASE)) {
+            cache.put(request, resp.clone()).catch(() => {});
+            if (request.mode === 'navigate') {
+              cache.put(`${BASE}index.html`, resp.clone()).catch(() => {});
+            }
+          }
+          return resp;
+        })
+        .catch(() => null);
+
+      if (cached) {
+        event.waitUntil(networkPromise);
+        return cached;
+      }
+
+      const networkResp = await networkPromise;
+      if (networkResp) return networkResp;
+      return (await cache.match(`${BASE}index.html`)) || Response.error();
+    })()
   );
 });

@@ -16,16 +16,49 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/sumi-kanji/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/sumi-kanji/apple-touch-icon.png" />
     <link rel="manifest" href="/sumi-kanji/manifest.webmanifest" />
+    <link rel="preload" href="/sumi-kanji/data/kanji.json" as="fetch" crossorigin="anonymous" />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('sumi-kanji-backup-v1');
+          var mode = raw ? JSON.parse(raw).settings && JSON.parse(raw).settings.theme : 'auto';
+          var dark =
+            mode === 'dark' ||
+            ((!mode || mode === 'auto') &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+          var m = document.getElementById('theme-color-meta');
+          if (m) m.setAttribute('content', dark ? '#131316' : '#FAF8F5');
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      html, body { margin: 0; padding: 0; background: #FAF8F5; color: #1A1A1D; }
+      html[data-theme="dark"], html[data-theme="dark"] body { background: #131316; color: #F2F0EB; }
+      .boot-splash { min-height: 100dvh; display: grid; place-items: center; }
+      .boot-seal { width: 56px; height: 56px; border-radius: 16px; background: #C83E3B; color: #FAF8F5; display: grid; place-items: center; font-size: 28px; font-weight: 700; font-family: system-ui, -apple-system, sans-serif; }
+    </style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Klee+One:wght@400;600&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@500;700&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Klee+One:wght@400;600&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@500;700&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
     <title>Sumi — изучение японских иероглифов</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot-splash"><div class="boot-seal">墨</div></div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
