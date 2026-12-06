@@ -4,7 +4,9 @@ import './styles/theme.css';
 import './styles/app.css';
 import { App } from './App';
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+import { isAndroidApp } from './lib/androidBridge';
+
+if ('serviceWorker' in navigator && import.meta.env.PROD && !isAndroidApp()) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register(`${import.meta.env.BASE_URL}sw.js`, { updateViaCache: 'none' })

@@ -11,10 +11,24 @@ import {
   Palette,
   RefreshCw,
   Sliders,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
 import type { BackupPayload, UserSettings } from '../types/kanji';
+import {
+  androidDownloadAndInstallApk,
+  androidOpenExternalUrl,
+  getCurrentAppVersion,
+  isAndroidApp,
+  onAndroidUpdateProgress,
+  type AndroidUpdateProgress,
+} from '../lib/androidBridge';
+import {
+  checkForAppUpdate,
+  formatApkSize,
+  type AppUpdateInfo,
+} from '../lib/appUpdater';
 import {
   chooseNewLocalFile,
   clearSavedLocalFile,
@@ -173,6 +187,57 @@ export function SettingsScreen({
   const [driveStatusMsg, setDriveStatusMsg] = useState<string | null>(null);
   const [driveErrorMsg, setDriveErrorMsg] = useState<string | null>(null);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateResult, setUpdateResult] = useState<AppUpdateInfo | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [updateInstalling, setUpdateInstalling] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<AndroidUpdateProgress | null>(null);
+
+  const androidApp = isAndroidApp();
+  const currentVersion = getCurrentAppVersion();
+
+  useEffect(() => {
+    return onAndroidUpdateProgress((info) => {
+      setUpdateProgress(info);
+    });
+  }, []);
+
+  const handleCheckUpdates = async () => {
+    setUpdateChecking(true);
+    setUpdateError(null);
+    try {
+      const info = await checkForAppUpdate(currentVersion);
+      setUpdateResult(info);
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : 'Не удалось проверить обновления');
+    } finally {
+      setUpdateChecking(false);
+    }
+  };
+
+  const handleInstallApk = async (info: AppUpdateInfo) => {
+    if (!info.apkUrl) {
+      androidOpenExternalUrl(info.releaseUrl);
+      return;
+    }
+    if (!androidApp) {
+      window.open(info.apkUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    setUpdateError(null);
+    setUpdateInstalling(true);
+    setUpdateProgress({ progress: 0, status: 'downloading' });
+    try {
+      await androidDownloadAndInstallApk(
+        info.apkUrl,
+        info.apkName || `sumi-kanji-v${info.latestVersion}.apk`,
+      );
+      setUpdateInstalling(false);
+    } catch (err) {
+      setUpdateInstalling(false);
+      setUpdateError(err instanceof Error ? err.message : 'Ошибка загрузки APK');
+    }
+  };
 
   const toggleSection = (id: string) => {
     setOpenSections((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -784,6 +849,12 @@ export function SettingsScreen({
           Сохраняются весь прогресс, статистика и все настройки (тема, шрифты, обучение, повтор и синхронизация). Приоритет: <strong>Локальный файл</strong> → Память устройства → Google Диск.
         </div>
 
+        {androidApp && (
+          <div className="small muted">
+            На Android достаточно один раз выбрать или создать файл — приложение запомнит постоянный доступ и будет автоматически читать и обновлять его при каждом запуске и уроке.
+          </div>
+        )}
+
         {sync.localFileName && (
           <div className="small muted">
             Файл: <strong>{sync.localFileName}</strong>
@@ -983,6 +1054,8 @@ export function SettingsScreen({
               <strong>3. Проверьте Client ID:</strong> тип <strong>Web application</strong>, в{' '}
               <em>Authorized JavaScript origins</em> должно быть ровно{' '}
               <code>https://nqam.github.io</code> (без <code>/sumi-kanji/</code> и слеша в конце).
+              Для синхронизации из Android APK также добавьте{' '}
+              <code>https://appassets.androidplatform.net</code>.
             </div>
             <div>
               <strong>4. Подключение:</strong> вставьте Client ID выше → нажмите{' '}
@@ -1132,7 +1205,140 @@ export function SettingsScreen({
         )}
       </SettingsAccordionSection>
 
-      {/* 4. Reset */}
+      {/* 4. App Updates */}
+      <SettingsAccordionSection
+        icon={<Sparkles size={18} />}
+        iconBg="var(--accent-soft)"
+        iconColor="var(--accent)"
+        title="Обновления приложения"
+        summary={`Версия v${currentVersion} · GitHub Releases`}
+        badge={
+          updateResult?.hasUpdate ? (
+            <span className="pill learning">v{updateResult.latestVersion}</span>
+          ) : (
+            <span className="pill">v{currentVersion}</span>
+          )
+        }
+        open={Boolean(openSections.updates)}
+        onToggle={() => toggleSection('updates')}
+      >
+        <div className="small muted">
+          Текущая версия: <strong>v{currentVersion}</strong>
+          {androidApp ? ' (Android APK)' : ' (Web / PWA)'}. Проверка выполняется по последнему релизу на GitHub.
+        </div>
+
+        <button
+          type="button"
+          className="btn btn-primary btn-full"
+          disabled={updateChecking || updateInstalling}
+          onClick={() => void handleCheckUpdates()}
+        >
+          <RefreshCw size={15} className={updateChecking ? 'spin' : undefined} />
+          <span>{updateChecking ? 'Проверка...' : 'Проверить обновления'}</span>
+        </button>
+
+        {updateError && (
+          <div
+            className="card"
+            style={{
+              padding: '8px 10px',
+              borderColor: 'var(--danger)',
+              background: 'var(--danger-soft)',
+              color: 'var(--danger)',
+              fontSize: 12,
+              fontWeight: 600,
+            }}
+          >
+            {updateError}
+          </div>
+        )}
+
+        {updateResult && !updateResult.hasUpdate && (
+          <div
+            className="card"
+            style={{
+              padding: '8px 10px',
+              borderColor: 'var(--success)',
+              background: 'var(--success-soft)',
+              color: 'var(--success)',
+              fontSize: 12,
+              fontWeight: 600,
+            }}
+          >
+            У вас установлена актуальная версия (v{updateResult.currentVersion}).
+          </div>
+        )}
+
+        {updateResult?.hasUpdate && (
+          <div
+            className="card"
+            style={{
+              background: 'var(--surface-muted)',
+              padding: 12,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div className="row-between">
+              <strong style={{ fontSize: 14 }}>Доступна v{updateResult.latestVersion}</strong>
+              {updateResult.apkSizeBytes ? (
+                <span className="small muted">{formatApkSize(updateResult.apkSizeBytes)}</span>
+              ) : null}
+            </div>
+            {updateResult.releaseNotes && (
+              <div className="small muted" style={{ whiteSpace: 'pre-wrap', maxHeight: 140, overflowY: 'auto' }}>
+                {updateResult.releaseNotes}
+              </div>
+            )}
+            {updateInstalling && updateProgress && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div className="row-between small" style={{ fontWeight: 600 }}>
+                  <span>
+                    {updateProgress.status === 'installing'
+                      ? 'Запуск установщика...'
+                      : 'Загрузка APK...'}
+                  </span>
+                  {updateProgress.progress >= 0 && <span>{updateProgress.progress}%</span>}
+                </div>
+                <div style={{ height: 6, borderRadius: 999, background: 'var(--border)', overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      width: `${Math.max(5, Math.min(100, updateProgress.progress >= 0 ? updateProgress.progress : 45))}%`,
+                      height: '100%',
+                      background: 'var(--accent)',
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+            <div className="row" style={{ gap: 8 }}>
+              {updateResult.apkUrl && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  style={{ flex: 1 }}
+                  disabled={updateInstalling}
+                  onClick={() => void handleInstallApk(updateResult)}
+                >
+                  <Download size={14} />
+                  <span>{androidApp ? 'Установить APK' : 'Скачать APK'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => androidOpenExternalUrl(updateResult.releaseUrl)}
+              >
+                <ExternalLink size={14} />
+                <span>Релиз</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </SettingsAccordionSection>
+
+      {/* 5. Reset */}
       <SettingsAccordionSection
         icon={<Trash2 size={18} />}
         iconBg="var(--danger-soft)"

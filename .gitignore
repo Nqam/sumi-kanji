@@ -3,3 +3,9 @@ dist
 .vite
 .env*
 *.log
+android/.gradle
+android/app/build
+android/local.properties
+android/sumi-release.keystore
+android/app/src/main/assets/sumi-kanji
+release/*.apk

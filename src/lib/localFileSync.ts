@@ -1,4 +1,13 @@
 import type { BackupPayload } from '../types/kanji';
+import {
+  androidCheckBackupFile,
+  androidClearBackupFile,
+  androidPickCreateBackupFile,
+  androidPickOpenBackupFile,
+  androidReadBackupFile,
+  androidWriteBackupFile,
+  isAndroidApp,
+} from './androidBridge';
 import { loadFileHandle, normalizeBackupPayload, saveFileHandle } from './storage';
 
 export type LocalHandlePermission = 'granted' | 'prompt' | 'denied' | 'none' | 'unsupported';
@@ -20,6 +29,7 @@ interface HandleWithPermissions extends FileSystemFileHandle {
 }
 
 export function supportsFileSystemAccess(): boolean {
+  if (isAndroidApp()) return true;
   const w = window as FilePickerWindow;
   return typeof w.showSaveFilePicker === 'function' && typeof w.showOpenFilePicker === 'function';
 }
@@ -28,6 +38,18 @@ export async function checkSavedHandle(): Promise<{
   status: LocalHandlePermission;
   fileName: string;
 }> {
+  if (isAndroidApp()) {
+    const res = androidCheckBackupFile();
+    return {
+      status:
+        res.status === 'granted'
+          ? 'granted'
+          : res.status === 'needs-permission'
+            ? 'prompt'
+            : 'none',
+      fileName: res.fileName,
+    };
+  }
   if (!supportsFileSystemAccess()) {
     return { status: 'unsupported', fileName: '' };
   }
@@ -50,6 +72,9 @@ export async function checkSavedHandle(): Promise<{
 }
 
 export async function requestHandlePermission(): Promise<boolean> {
+  if (isAndroidApp()) {
+    return androidCheckBackupFile().status === 'granted';
+  }
   const handle = (await loadFileHandle()) as HandleWithPermissions | null;
   if (!handle) return false;
   if (!handle.requestPermission) return true;
@@ -61,6 +86,15 @@ export async function readLocalFile(): Promise<{
   payload: BackupPayload | null;
   fileName: string;
 } | null> {
+  if (isAndroidApp()) {
+    const res = androidReadBackupFile();
+    if (!res) return null;
+    if (!res.content || !res.content.trim()) {
+      return { payload: null, fileName: res.fileName };
+    }
+    const parsed = normalizeBackupPayload(JSON.parse(res.content));
+    return { payload: parsed, fileName: res.fileName };
+  }
   const handle = (await loadFileHandle()) as HandleWithPermissions | null;
   if (!handle) return null;
   const perm = handle.queryPermission
@@ -85,6 +119,9 @@ let pendingLocalResolvers: Array<{
 }> = [];
 
 async function performWriteLocalFile(payload: BackupPayload): Promise<string | null> {
+  if (isAndroidApp()) {
+    return androidWriteBackupFile(JSON.stringify(payload, null, 2));
+  }
   const handle = (await loadFileHandle()) as HandleWithPermissions | null;
   if (!handle) return null;
   const perm = handle.queryPermission
@@ -130,6 +167,9 @@ export function writeLocalFile(payload: BackupPayload): Promise<string | null> {
 }
 
 export async function chooseNewLocalFile(payload: BackupPayload): Promise<string> {
+  if (isAndroidApp()) {
+    return androidPickCreateBackupFile(JSON.stringify(payload, null, 2), 'sumi-kanji-backup.json');
+  }
   const w = window as FilePickerWindow;
   if (!w.showSaveFilePicker) {
     throw new Error('Браузер не поддерживает прямой выбор файла. Используйте экспорт JSON.');
@@ -154,6 +194,14 @@ export async function openExistingLocalFile(): Promise<{
   payload: BackupPayload | null;
   fileName: string;
 }> {
+  if (isAndroidApp()) {
+    const res = await androidPickOpenBackupFile();
+    const parsed =
+      res.content && res.content.trim()
+        ? normalizeBackupPayload(JSON.parse(res.content))
+        : null;
+    return { payload: parsed, fileName: res.fileName };
+  }
   const w = window as FilePickerWindow;
   if (!w.showOpenFilePicker) {
     throw new Error('Браузер не поддерживает прямой выбор файла. Используйте импорт JSON.');
@@ -175,6 +223,10 @@ export async function openExistingLocalFile(): Promise<{
 }
 
 export async function clearSavedLocalFile(): Promise<void> {
+  if (isAndroidApp()) {
+    androidClearBackupFile();
+    return;
+  }
   await saveFileHandle(null);
 }
 

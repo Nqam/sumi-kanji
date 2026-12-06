@@ -23,6 +23,14 @@ import {
   setKanjiStatus,
 } from './lib/progressUpdater';
 import { isDrivePreviouslyConnected } from './lib/googleDriveSync';
+import { androidSetSystemBarTheme, isAndroidApp } from './lib/androidBridge';
+import {
+  checkForAppUpdate,
+  dismissUpdateVersion,
+  getDismissedUpdateVersion,
+  type AppUpdateInfo,
+} from './lib/appUpdater';
+import { UpdateModal } from './components/UpdateModal';
 import {
   flushPendingDriveSync,
   initializeSync,
@@ -110,6 +118,7 @@ export function App() {
   const [backupToast, setBackupToast] = useState<string | null>(null);
   const backupToastTimerRef = useRef<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
 
   useEffect(() => {
     return () => {
@@ -148,6 +157,7 @@ export function App() {
       if (schemeMeta) {
         schemeMeta.setAttribute('content', dark ? 'dark' : 'light');
       }
+      androidSetSystemBarTheme(dark);
     };
     applyAppearance();
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -169,6 +179,18 @@ export function App() {
       setPayload(merged);
       setSync(syncState);
     });
+
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      checkForAppUpdate()
+        .then((info) => {
+          if (info.hasUpdate && getDismissedUpdateVersion() !== info.latestVersion) {
+            setUpdateInfo(info);
+          }
+        })
+        .catch(() => {
+          // ignore silent startup check failures (offline / rate limit)
+        });
+    }
   }, []);
 
   const updateSyncPatch = useCallback((patch: Partial<SyncStatusState>) => {
@@ -485,16 +507,18 @@ export function App() {
               </button>
             )
           )}
-          <button
-            type="button"
-            className="header-icon-btn"
-            onClick={() => void handleRefreshApp()}
-            disabled={refreshing}
-            aria-label="Обновить приложение"
-            title="Обновить приложение"
-          >
-            <RefreshCw size={16} className={refreshing ? 'spin' : undefined} />
-          </button>
+          {!isAndroidApp() && (
+            <button
+              type="button"
+              className="header-icon-btn"
+              onClick={() => void handleRefreshApp()}
+              disabled={refreshing}
+              aria-label="Обновить приложение"
+              title="Обновить приложение"
+            >
+              <RefreshCw size={16} className={refreshing ? 'spin' : undefined} />
+            </button>
+          )}
         </div>
       </header>
 
@@ -676,6 +700,14 @@ export function App() {
           onClose={() => setSelectedKanji(null)}
           onSetStatus={handleSetKanjiStatus}
           onPracticeDraw={startPracticeSingleKanji}
+        />
+      )}
+
+      {updateInfo && (
+        <UpdateModal
+          info={updateInfo}
+          onClose={() => setUpdateInfo(null)}
+          onDismissVersion={dismissUpdateVersion}
         />
       )}
     </div>
