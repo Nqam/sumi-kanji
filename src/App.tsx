@@ -77,6 +77,10 @@ export function App() {
       if (themeMeta) {
         themeMeta.setAttribute('content', dark ? '#131316' : '#FAF8F5');
       }
+      const schemeMeta = document.getElementById('color-scheme-meta');
+      if (schemeMeta) {
+        schemeMeta.setAttribute('content', dark ? 'dark' : 'light');
+      }
     };
     applyAppearance();
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
