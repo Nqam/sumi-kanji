@@ -200,7 +200,7 @@ export function StudySessionScreen({
 
     return (
       <div className="session-shell" style={{ justifyContent: 'center' }}>
-        <div className="card" style={{ padding: 22, display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="card session-summary-card">
           <div style={{ textAlign: 'center' }}>
             <div
               style={{
@@ -337,13 +337,13 @@ export function StudySessionScreen({
 
       {/* Step Content */}
       {currentStep.type === 'intro' && (
-        <div className="card" style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 14 }}>
-          <div className="row-between">
-            <span className="pill">Знакомство с иероглифом</span>
-            <span className="pill">{kanji.s} черт</span>
-          </div>
+        <div className="card session-split" style={{ padding: 18 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+            <div className="row-between" style={{ width: '100%' }}>
+              <span className="pill">Знакомство с иероглифом</span>
+              <span className="pill">{kanji.s} черт</span>
+            </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
             {loadingStrokes ? (
               <div className="jp" style={{ fontSize: 72, padding: 24 }}>
                 {kanji.k}
@@ -357,7 +357,9 @@ export function StudySessionScreen({
                 speed={settings.strokeAnimSpeed}
               />
             )}
+          </div>
 
+          <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16 }}>
             <div style={{ textAlign: 'center' }}>
               <div style={{ fontSize: 21, fontWeight: 700, textTransform: 'capitalize' }}>
                 {kanji.ru.join(', ')}
@@ -373,23 +375,23 @@ export function StudySessionScreen({
                 </div>
               )}
             </div>
-          </div>
 
-          <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn btn-secondary" onClick={handleMarkKnownInSession}>
-              <CheckCircle2 size={16} />
-              <span>Уже знаю</span>
-            </button>
-            <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={advance}>
-              <span>Запомнил, далее</span>
-            </button>
+            <div className="row" style={{ gap: 8 }}>
+              <button type="button" className="btn btn-secondary" onClick={handleMarkKnownInSession}>
+                <CheckCircle2 size={16} />
+                <span>Уже знаю</span>
+              </button>
+              <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={advance}>
+                <span>Запомнил, далее</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       {(currentStep.type === 'choice_meaning_to_kanji' ||
         currentStep.type === 'choice_kanji_to_meaning') && (
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 14 }}>
+        <div className="session-split">
           <div className="card" style={{ textAlign: 'center', padding: '22px 16px' }}>
             <div className="small muted" style={{ marginBottom: 8 }}>
               {currentStep.type === 'choice_meaning_to_kanji'
@@ -414,66 +416,68 @@ export function StudySessionScreen({
             )}
           </div>
 
-          <div className="choice-grid">
-            {(currentStep.options || []).map((opt) => {
-              const isSelected = selectedChoice === opt.k;
-              const isTarget = opt.k === kanji.k;
-              let cls = 'choice-btn';
-              if (selectedChoice !== null) {
-                if (isTarget) cls += ' correct';
-                else if (isSelected) cls += ' wrong';
-              }
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="choice-grid">
+              {(currentStep.options || []).map((opt) => {
+                const isSelected = selectedChoice === opt.k;
+                const isTarget = opt.k === kanji.k;
+                let cls = 'choice-btn';
+                if (selectedChoice !== null) {
+                  if (isTarget) cls += ' correct';
+                  else if (isSelected) cls += ' wrong';
+                }
 
-              return (
+                return (
+                  <button
+                    key={opt.k}
+                    type="button"
+                    className={cls}
+                    disabled={selectedChoice !== null}
+                    onClick={() => handleChoiceSelect(opt)}
+                  >
+                    {currentStep.type === 'choice_meaning_to_kanji' ? (
+                      <span className="jp" style={{ fontSize: 38, fontWeight: 500 }}>
+                        {opt.k}
+                      </span>
+                    ) : (
+                      <span style={{ fontSize: 14.5, fontWeight: 600, textTransform: 'capitalize' }}>
+                        {opt.ru.slice(0, 2).join(', ')}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ minHeight: 48 }}>
+              {selectedChoice !== null && (
                 <button
-                  key={opt.k}
                   type="button"
-                  className={cls}
-                  disabled={selectedChoice !== null}
-                  onClick={() => handleChoiceSelect(opt)}
+                  className={`btn btn-full ${choiceCorrect ? 'btn-success' : 'btn-primary'}`}
+                  onClick={advance}
                 >
-                  {currentStep.type === 'choice_meaning_to_kanji' ? (
-                    <span className="jp" style={{ fontSize: 38, fontWeight: 500 }}>
-                      {opt.k}
-                    </span>
-                  ) : (
-                    <span style={{ fontSize: 14.5, fontWeight: 600, textTransform: 'capitalize' }}>
-                      {opt.ru.slice(0, 2).join(', ')}
-                    </span>
-                  )}
+                  <Check size={17} />
+                  <span>Далее</span>
                 </button>
-              );
-            })}
-          </div>
-
-          <div style={{ minHeight: 48 }}>
-            {selectedChoice !== null && (
-              <button
-                type="button"
-                className={`btn btn-full ${choiceCorrect ? 'btn-success' : 'btn-primary'}`}
-                onClick={advance}
-              >
-                <Check size={17} />
-                <span>Далее</span>
-              </button>
-            )}
+              )}
+            </div>
           </div>
         </div>
       )}
 
       {(currentStep.type === 'draw_guided' || currentStep.type === 'draw_recall') && (
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div className="card" style={{ textAlign: 'center', padding: '12px 14px' }}>
+        <div className="session-split">
+          <div className="card" style={{ textAlign: 'center', padding: '14px 16px' }}>
             <div className="small muted">
               {currentStep.type === 'draw_guided'
                 ? 'Нарисуйте иероглиф (подсказка доступна)'
                 : 'Нарисуйте иероглиф по памяти'}
             </div>
-            <div style={{ fontSize: 19, fontWeight: 700, textTransform: 'capitalize', marginTop: 2 }}>
+            <div style={{ fontSize: 20, fontWeight: 700, textTransform: 'capitalize', marginTop: 4 }}>
               {kanji.ru.slice(0, 3).join(', ')}
             </div>
             {settings.showReadingsInDraw && (kanji.on.length > 0 || kanji.kun.length > 0) && (
-              <div className="jp small muted" style={{ marginTop: 3 }}>
+              <div className="jp small muted" style={{ marginTop: 4 }}>
                 {[...kanji.on.slice(0, 2), ...kanji.kun.slice(0, 2)].join('・')}
               </div>
             )}

@@ -36,6 +36,7 @@ import { ReviewSetupScreen } from './screens/ReviewSetupScreen';
 import { StatsScreen } from './screens/StatsScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { KanjiDetailModal } from './components/KanjiDetailModal';
+import { PhoneLandscapeLock } from './components/PhoneLandscapeLock';
 
 type TabId = 'learn' | 'review' | 'stats' | 'settings';
 
@@ -214,21 +215,25 @@ export function App() {
 
   if (activeSession) {
     return (
-      <StudySessionScreen
-        session={activeSession}
-        settings={payload.settings}
-        sync={sync}
-        onRecordResult={handleRecordTask}
-        onMarkKnown={(k) => handleSetKanjiStatus(k, 'known')}
-        onCompleteSession={handleCompleteSession}
-        onClose={() => setActiveSession(null)}
-        onNextLesson={activeGroup ? () => startLessonForGroup(activeGroup) : undefined}
-      />
+      <>
+        <PhoneLandscapeLock />
+        <StudySessionScreen
+          session={activeSession}
+          settings={payload.settings}
+          sync={sync}
+          onRecordResult={handleRecordTask}
+          onMarkKnown={(k) => handleSetKanjiStatus(k, 'known')}
+          onCompleteSession={handleCompleteSession}
+          onClose={() => setActiveSession(null)}
+          onNextLesson={activeGroup ? () => startLessonForGroup(activeGroup) : undefined}
+        />
+      </>
     );
   }
 
   return (
     <div className="app-shell">
+      <PhoneLandscapeLock />
       <header className="app-header">
         <div className="brand">
           <div className="brand-seal">墨</div>

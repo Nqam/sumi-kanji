@@ -555,3 +555,205 @@ button {
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 30%, transparent);
 }
+
+/* Semantic responsive helpers */
+.tablet-two-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.groups-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.session-split {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.session-summary-card {
+  width: 100%;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Smartphone Landscape Lock Overlay (hidden by default) */
+.phone-landscape-lock {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: var(--bg);
+  color: var(--ink);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+}
+
+.phone-rotate-icon {
+  animation: sumiRotatePhone 2s ease-in-out infinite;
+}
+
+@keyframes sumiRotatePhone {
+  0%, 15% {
+    transform: rotate(-90deg);
+  }
+  50%, 85% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(-90deg);
+  }
+}
+
+/* Lock landscape only on smartphone-sized viewports */
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 980px) {
+  .phone-landscape-lock {
+    display: flex;
+  }
+  body {
+    overflow: hidden;
+  }
+}
+
+/* Tablet Portrait */
+@media (min-width: 768px) {
+  .modal-backdrop {
+    align-items: center;
+    padding: 20px;
+  }
+
+  .modal-sheet {
+    border-radius: 22px;
+    max-width: 560px;
+    padding-bottom: 22px;
+  }
+}
+
+@media (min-width: 768px) and (orientation: portrait) {
+  .app-shell,
+  .bottom-nav,
+  .session-shell {
+    max-width: 720px;
+  }
+
+  .kanji-grid {
+    grid-template-columns: repeat(7, 1fr);
+  }
+}
+
+/* Tablet Landscape (iPad, Android Tablets, etc.) */
+@media (min-width: 768px) and (min-height: 541px) and (orientation: landscape) {
+  .app-shell {
+    max-width: 1200px;
+    display: grid;
+    grid-template-columns: 204px 1fr;
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      'nav header'
+      'nav main';
+  }
+
+  .app-header {
+    grid-area: header;
+    padding: 14px 28px;
+  }
+
+  .app-main {
+    grid-area: main;
+    padding: 20px 28px 32px;
+    gap: 18px;
+  }
+
+  .bottom-nav {
+    grid-area: nav;
+    position: sticky;
+    top: 0;
+    left: auto;
+    bottom: auto;
+    transform: none;
+    width: 100%;
+    height: 100dvh;
+    max-width: none;
+    border-top: none;
+    border-right: 1px solid var(--border);
+    padding: 20px 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+
+  .nav-btn {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 12px;
+    padding: 11px 14px;
+    font-size: 14px;
+    border-radius: 12px;
+  }
+
+  .nav-btn.active {
+    background: var(--accent-soft);
+  }
+
+  .tablet-two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+
+  .tablet-span-full {
+    grid-column: 1 / -1;
+  }
+
+  .groups-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+
+  .kanji-grid {
+    grid-template-columns: repeat(8, 1fr);
+    gap: 10px;
+  }
+
+  .session-shell {
+    max-width: 960px;
+    padding: 16px 28px 24px;
+    gap: 16px;
+  }
+
+  .session-split {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+    align-items: center;
+  }
+
+  .session-summary-card {
+    max-width: 520px;
+    margin: auto;
+  }
+
+  .canvas-frame {
+    max-width: 350px;
+  }
+}
+
+@media (min-width: 1080px) and (min-height: 541px) and (orientation: landscape) {
+  .kanji-grid {
+    grid-template-columns: repeat(10, 1fr);
+  }
+}

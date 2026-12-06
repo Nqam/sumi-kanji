@@ -294,9 +294,9 @@ export function SettingsScreen({
   };
 
   return (
-    <>
+    <div className="tablet-two-col">
       {statusMsg && (
-        <div className="card" style={{ borderColor: 'var(--success)', background: 'var(--success-soft)' }}>
+        <div className="card tablet-span-full" style={{ borderColor: 'var(--success)', background: 'var(--success-soft)' }}>
           <div className="small" style={{ color: 'var(--success)', fontWeight: 600 }}>
             {statusMsg}
           </div>
@@ -304,7 +304,7 @@ export function SettingsScreen({
       )}
 
       {errorMsg && (
-        <div className="card" style={{ borderColor: 'var(--danger)', background: 'var(--danger-soft)' }}>
+        <div className="card tablet-span-full" style={{ borderColor: 'var(--danger)', background: 'var(--danger-soft)' }}>
           <div className="small" style={{ color: 'var(--danger)', fontWeight: 600 }}>
             {errorMsg}
           </div>
@@ -755,7 +755,7 @@ export function SettingsScreen({
       </div>
 
       {/* 4. Reset */}
-      <div className="card">
+      <div className="card tablet-span-full">
         <button
           type="button"
           className="btn btn-ghost btn-full"
@@ -773,7 +773,7 @@ export function SettingsScreen({
 
       {/* Developer Attribution Footer */}
       <footer
-        className="small muted"
+        className="small muted tablet-span-full"
         style={{
           textAlign: 'center',
           padding: '8px 4px 16px',
@@ -813,6 +813,6 @@ export function SettingsScreen({
         </div>
         <div>MEXT (2020) · OpenJLPT (2026, CC BY-SA 4.0) · KANJIDIC2 · KanjiVG (CC BY-SA 3.0)</div>
       </footer>
-    </>
+    </div>
   );
 }

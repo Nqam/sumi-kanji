@@ -68,59 +68,61 @@ export function GroupDetailScreen({
         </span>
       </div>
 
-      <div className="card">
-        <div className="row-between" style={{ marginBottom: 10 }}>
-          <div>
-            <h2 style={{ margin: 0, fontSize: 19 }}>{group.title}</h2>
-            <div className="small muted">{group.subtitle}</div>
+      <div className="tablet-two-col">
+        <div className="card">
+          <div className="row-between" style={{ marginBottom: 10 }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: 19 }}>{group.title}</h2>
+              <div className="small muted">{group.subtitle}</div>
+            </div>
+            <span className="jp pill" style={{ fontSize: 14 }}>
+              {group.badge}
+            </span>
           </div>
-          <span className="jp pill" style={{ fontSize: 14 }}>
-            {group.badge}
-          </span>
-        </div>
 
-        <div className="progress-track" style={{ marginBottom: 12 }}>
-          <div
-            className={`progress-fill ${stat.percent === 100 ? 'success' : ''}`}
-            style={{ width: `${stat.percent}%` }}
-          />
-        </div>
-
-        <button
-          type="button"
-          className="btn btn-primary btn-full"
-          onClick={() => onStartLesson(groupItems)}
-        >
-          <Play size={16} fill="currentColor" />
-          <span>Начать урок</span>
-        </button>
-      </div>
-
-      {/* Quick mark "Already know" toggle */}
-      <div
-        className="card row-between"
-        style={{
-          padding: '10px 14px',
-          borderColor: quickKnownMode ? 'var(--known)' : 'var(--border)',
-          background: quickKnownMode ? 'var(--known-soft)' : 'var(--surface)',
-        }}
-      >
-        <div className="row" style={{ gap: 10 }}>
-          <CheckCircle2 size={18} color={quickKnownMode ? 'var(--known)' : 'var(--ink-secondary)'} />
-          <div>
-            <div style={{ fontSize: 13.5, fontWeight: 600 }}>Быстрая отметка «Уже знаю»</div>
-            <div className="small muted">Нажимайте на иероглифы ниже, чтобы отметить</div>
+          <div className="progress-track" style={{ marginBottom: 12 }}>
+            <div
+              className={`progress-fill ${stat.percent === 100 ? 'success' : ''}`}
+              style={{ width: `${stat.percent}%` }}
+            />
           </div>
+
+          <button
+            type="button"
+            className="btn btn-primary btn-full"
+            onClick={() => onStartLesson(groupItems)}
+          >
+            <Play size={16} fill="currentColor" />
+            <span>Начать урок</span>
+          </button>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={quickKnownMode}
-          className={`toggle-switch ${quickKnownMode ? 'on' : ''}`}
-          onClick={() => setQuickKnownMode((v) => !v)}
+
+        {/* Quick mark "Already know" toggle */}
+        <div
+          className="card row-between"
+          style={{
+            padding: '12px 14px',
+            borderColor: quickKnownMode ? 'var(--known)' : 'var(--border)',
+            background: quickKnownMode ? 'var(--known-soft)' : 'var(--surface)',
+          }}
         >
-          <span className="toggle-knob" />
-        </button>
+          <div className="row" style={{ gap: 10 }}>
+            <CheckCircle2 size={18} color={quickKnownMode ? 'var(--known)' : 'var(--ink-secondary)'} />
+            <div>
+              <div style={{ fontSize: 13.5, fontWeight: 600 }}>Быстрая отметка «Уже знаю»</div>
+              <div className="small muted">Нажимайте на иероглифы ниже, чтобы отметить</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={quickKnownMode}
+            className={`toggle-switch ${quickKnownMode ? 'on' : ''}`}
+            onClick={() => setQuickKnownMode((v) => !v)}
+          >
+            <span className="toggle-knob" />
+          </button>
+        </div>
       </div>
 
       {/* Search & Status Filters */}

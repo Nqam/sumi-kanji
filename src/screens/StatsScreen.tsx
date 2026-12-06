@@ -38,7 +38,7 @@ export function StatsScreen({ allKanji, progress, stats, sortMode }: StatsScreen
   const maxDayTasks = Math.max(1, ...days.map((d) => d.tasks));
 
   return (
-    <>
+    <div className="tablet-two-col">
       {/* Overall Breakdown */}
       <div className="card">
         <div className="row-between" style={{ marginBottom: 10 }}>
@@ -173,30 +173,32 @@ export function StatsScreen({ allKanji, progress, stats, sortMode }: StatsScreen
       </div>
 
       {/* Per-Group Progress */}
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="card tablet-span-full" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ fontWeight: 700, fontSize: 15 }}>
           Прогресс по {sortMode === 'grade' ? 'классам' : 'уровням JLPT'}
         </div>
-        {groups.map((g) => {
-          const s = computeGroupProgress(allKanji.filter(g.filter), progress);
-          return (
-            <div key={g.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <div className="row-between small">
-                <span style={{ fontWeight: 600 }}>{g.title}</span>
-                <span className="muted">
-                  {s.completed}/{s.total} ({s.percent}%)
-                </span>
+        <div className="groups-grid">
+          {groups.map((g) => {
+            const s = computeGroupProgress(allKanji.filter(g.filter), progress);
+            return (
+              <div key={g.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div className="row-between small">
+                  <span style={{ fontWeight: 600 }}>{g.title}</span>
+                  <span className="muted">
+                    {s.completed}/{s.total} ({s.percent}%)
+                  </span>
+                </div>
+                <div className="progress-track">
+                  <div
+                    className={`progress-fill ${s.percent === 100 ? 'success' : ''}`}
+                    style={{ width: `${s.percent}%` }}
+                  />
+                </div>
               </div>
-              <div className="progress-track">
-                <div
-                  className={`progress-fill ${s.percent === 100 ? 'success' : ''}`}
-                  style={{ width: `${s.percent}%` }}
-                />
-              </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
-    </>
+    </div>
   );
 }

@@ -56,8 +56,9 @@ export function ReviewSetupScreen({
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="tablet-two-col">
+        {/* Filters */}
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div className="row-between">
           <div>
             <div style={{ fontWeight: 600, fontSize: 14 }}>Включать «Уже знаю»</div>
@@ -174,7 +175,7 @@ export function ReviewSetupScreen({
         </div>
       </div>
 
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="card tablet-span-full" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div className="row-between">
           <span className="small muted">Доступно в пуле:</span>
           <span className="pill">{eligiblePool.length} кандзи</span>
@@ -195,6 +196,7 @@ export function ReviewSetupScreen({
             Отметьте иероглифы или включите «Новые иероглифы», чтобы собрать пул для повторения.
           </div>
         )}
+      </div>
       </div>
     </>
   );

@@ -12,6 +12,19 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   });
 }
 
+// Lock portrait orientation on phone-sized screens when supported (e.g. installed Android PWA)
+try {
+  const minScreenSide = Math.min(window.screen.width, window.screen.height);
+  const orientationApi = screen.orientation as ScreenOrientation & {
+    lock?: (orientation: string) => Promise<void>;
+  };
+  if (minScreenSide > 0 && minScreenSide < 600 && typeof orientationApi?.lock === 'function') {
+    orientationApi.lock('portrait-primary').catch(() => {});
+  }
+} catch {
+  // Ignore on browsers that only allow orientation.lock in fullscreen
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />

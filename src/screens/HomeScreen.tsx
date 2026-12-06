@@ -62,47 +62,55 @@ export function HomeScreen({
         </button>
       )}
 
-      {/* Overall progress summary */}
-      <div className="card">
-        <div className="row-between" style={{ marginBottom: 8 }}>
-          <div>
-            <div className="small muted">Общий прогресс (Дзёё)</div>
-            <div style={{ fontSize: 22, fontWeight: 700 }}>
-              {overall.completed}{' '}
-              <span className="muted" style={{ fontSize: 14, fontWeight: 500 }}>
-                / {overall.total}
-              </span>
+      {/* Overall progress summary + Quick continue CTA */}
+      <div className="tablet-two-col">
+        <div className="card">
+          <div className="row-between" style={{ marginBottom: 8 }}>
+            <div>
+              <div className="small muted">Общий прогресс (Дзёё)</div>
+              <div style={{ fontSize: 22, fontWeight: 700 }}>
+                {overall.completed}{' '}
+                <span className="muted" style={{ fontSize: 14, fontWeight: 500 }}>
+                  / {overall.total}
+                </span>
+              </div>
             </div>
+            <span className="pill success">{overall.percent}%</span>
           </div>
-          <span className="pill success">{overall.percent}%</span>
+
+          <div className="progress-track" style={{ marginBottom: 10 }}>
+            <div className="progress-fill success" style={{ width: `${overall.percent}%` }} />
+          </div>
+
+          <div className="row-between small muted">
+            <span>Изучено: {overall.mastered}</span>
+            <span>Знаю: {overall.known}</span>
+            <span>В процессе: {overall.learning}</span>
+          </div>
         </div>
 
-        <div className="progress-track" style={{ marginBottom: 10 }}>
-          <div className="progress-fill success" style={{ width: `${overall.percent}%` }} />
-        </div>
-
-        <div className="row-between small muted">
-          <span>Изучено: {overall.mastered}</span>
-          <span>Знаю: {overall.known}</span>
-          <span>В процессе: {overall.learning}</span>
-        </div>
+        {recommendedGroup && (
+          <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 10 }}>
+            <div>
+              <div className="small muted">Рекомендуемый урок</div>
+              <div style={{ fontSize: 17, fontWeight: 700 }}>{recommendedGroup.title}</div>
+              <div className="small muted">{recommendedGroup.subtitle}</div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-full"
+              style={{ padding: '13px 16px', justifyContent: 'space-between' }}
+              onClick={() => onStartQuickLesson(recommendedGroup)}
+            >
+              <span className="row" style={{ gap: 10 }}>
+                <Sparkles size={18} />
+                <span>Начать урок</span>
+              </span>
+              <Play size={17} fill="currentColor" />
+            </button>
+          </div>
+        )}
       </div>
-
-      {/* Quick continue CTA */}
-      {recommendedGroup && (
-        <button
-          type="button"
-          className="btn btn-primary btn-full"
-          style={{ padding: '14px 16px', justifyContent: 'space-between' }}
-          onClick={() => onStartQuickLesson(recommendedGroup)}
-        >
-          <span className="row" style={{ gap: 10 }}>
-            <Sparkles size={18} />
-            <span>Учить: {recommendedGroup.title}</span>
-          </span>
-          <Play size={17} fill="currentColor" />
-        </button>
-      )}
 
       {/* Mode switcher: School Grades vs JLPT */}
       <div className="segmented" role="tablist" aria-label="Способ сортировки иероглифов">
@@ -133,7 +141,7 @@ export function HomeScreen({
       </div>
 
       {/* Groups list */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="groups-grid">
         {groups.map((group) => {
           const items = allKanji.filter(group.filter);
           const stat = computeGroupProgress(items, progress);
