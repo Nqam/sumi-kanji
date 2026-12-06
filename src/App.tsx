@@ -27,7 +27,12 @@ import {
   persistProgressChange,
   type SyncStatusState,
 } from './lib/syncManager';
-import { readLocalFile, requestHandlePermission } from './lib/localFileSync';
+import {
+  importBackupFromFile,
+  openExistingLocalFile,
+  readLocalFile,
+  requestHandlePermission,
+} from './lib/localFileSync';
 import { loadSyncSnapshot } from './lib/storage';
 import { HomeScreen } from './screens/HomeScreen';
 import { GroupDetailScreen } from './screens/GroupDetailScreen';
@@ -62,6 +67,7 @@ export function App() {
   const [activeGroup, setActiveGroup] = useState<KanjiGroup | null>(null);
   const [selectedKanji, setSelectedKanji] = useState<KanjiEntry | null>(null);
   const [activeSession, setActiveSession] = useState<StudySession | null>(null);
+  const [backupPromptDismissed, setBackupPromptDismissed] = useState(false);
 
   // Theme, Kanji Font, and Font Scale application
   useEffect(() => {
@@ -182,19 +188,47 @@ export function App() {
     [updateSyncPatch]
   );
 
-  const handleGrantLocalFile = async () => {
+  const handleGrantLocalFile = async (): Promise<string | null> => {
     const granted = await requestHandlePermission();
-    if (!granted) return;
+    if (!granted) return null;
     const res = await readLocalFile();
     if (res?.payload) {
       const merged = mergeBackups(res.payload, payloadRef.current);
       await commitPayload(merged, true);
     }
+    const fileName = res?.fileName || sync.localFileName || 'файл';
     updateSyncPatch({
       localFileStatus: 'granted',
-      localFileName: res?.fileName || sync.localFileName,
+      localFileName: fileName,
       localLastSynced: Date.now(),
     });
+    return fileName;
+  };
+
+  const handleOpenLocalFile = async (): Promise<string | null> => {
+    const res = await openExistingLocalFile();
+    if (res.payload) {
+      const merged = mergeBackups(res.payload, payloadRef.current);
+      await commitPayload(merged, true);
+    }
+    updateSyncPatch({
+      localFileStatus: 'granted',
+      localFileName: res.fileName,
+      localLastSynced: Date.now(),
+      lastError: null,
+    });
+    return res.fileName;
+  };
+
+  const handleImportBackupFile = async (file: File): Promise<string> => {
+    const imported = await importBackupFromFile(file);
+    const merged = mergeBackups(imported, payloadRef.current);
+    await commitPayload(merged, true);
+    updateSyncPatch({
+      localLastSynced: Date.now(),
+      lastError: null,
+    });
+    return file.name;
   };
 
   const startLessonForGroup = (group: KanjiGroup) => {
@@ -280,10 +314,14 @@ export function App() {
                 progress={payload.progress}
                 sortMode={payload.settings.sortMode}
                 sync={sync}
+                backupPromptDismissed={backupPromptDismissed}
+                onDismissBackupPrompt={() => setBackupPromptDismissed(true)}
                 onChangeSortMode={(mode: SortMode) => handleUpdateSettings({ sortMode: mode })}
                 onOpenGroup={setActiveGroup}
                 onStartQuickLesson={startLessonForGroup}
                 onGrantLocalFile={handleGrantLocalFile}
+                onOpenLocalFile={handleOpenLocalFile}
+                onImportBackupFile={handleImportBackupFile}
               />
             )}
 

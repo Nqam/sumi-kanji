@@ -1,6 +1,8 @@
-import { ChevronRight, HardDrive, Play, Sparkles } from 'lucide-react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { CheckCircle2, ChevronRight, FolderUp, HardDrive, Play, Sparkles, X } from 'lucide-react';
 import type { KanjiEntry, KanjiProgress, SortMode } from '../types/kanji';
 import { computeGroupProgress, getGroupsForMode, type KanjiGroup } from '../lib/groups';
+import { supportsFileSystemAccess } from '../lib/localFileSync';
 import type { SyncStatusState } from '../lib/syncManager';
 
 interface HomeScreenProps {
@@ -8,10 +10,14 @@ interface HomeScreenProps {
   progress: Record<string, KanjiProgress>;
   sortMode: SortMode;
   sync: SyncStatusState;
+  backupPromptDismissed: boolean;
+  onDismissBackupPrompt: () => void;
   onChangeSortMode: (mode: SortMode) => void;
   onOpenGroup: (group: KanjiGroup) => void;
   onStartQuickLesson: (group: KanjiGroup) => void;
-  onGrantLocalFile: () => void;
+  onGrantLocalFile: () => Promise<string | null>;
+  onOpenLocalFile: () => Promise<string | null>;
+  onImportBackupFile: (file: File) => Promise<string>;
 }
 
 export function HomeScreen({
@@ -19,11 +25,121 @@ export function HomeScreen({
   progress,
   sortMode,
   sync,
+  backupPromptDismissed,
+  onDismissBackupPrompt,
   onChangeSortMode,
   onOpenGroup,
   onStartQuickLesson,
   onGrantLocalFile,
+  onOpenLocalFile,
+  onImportBackupFile,
 }: HomeScreenProps) {
+  const [busy, setBusy] = useState(false);
+  const [loadedMsg, setLoadedMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dismissTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (dismissTimerRef.current !== null) {
+        window.clearTimeout(dismissTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleAutoDismiss = () => {
+    if (dismissTimerRef.current !== null) {
+      window.clearTimeout(dismissTimerRef.current);
+    }
+    dismissTimerRef.current = window.setTimeout(() => {
+      setLoadedMsg(null);
+      onDismissBackupPrompt();
+    }, 3500);
+  };
+
+  const isPromptReconnect = sync.localFileStatus === 'prompt';
+  const alreadyAutoSynced = sync.localFileStatus === 'granted' && sync.localLastSynced !== null;
+  const showWidget = Boolean(loadedMsg) || (!backupPromptDismissed && !alreadyAutoSynced);
+
+  const handlePrimaryLoad = async () => {
+    setErrorMsg(null);
+    if (isPromptReconnect) {
+      setBusy(true);
+      try {
+        const name = await onGrantLocalFile();
+        if (name) {
+          setLoadedMsg(`Подключён файл: ${name}`);
+          scheduleAutoDismiss();
+        }
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Не удалось подключить файл');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    if (supportsFileSystemAccess()) {
+      setBusy(true);
+      try {
+        const name = await onOpenLocalFile();
+        if (name) {
+          setLoadedMsg(`Прогресс загружен: ${name}`);
+          scheduleAutoDismiss();
+        }
+      } catch (err) {
+        if ((err as Error)?.name !== 'AbortError') {
+          setErrorMsg(err instanceof Error ? err.message : 'Не удалось открыть файл');
+        }
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    fileInputRef.current?.click();
+  };
+
+  const handlePickOtherFile = async () => {
+    setErrorMsg(null);
+    if (supportsFileSystemAccess()) {
+      setBusy(true);
+      try {
+        const name = await onOpenLocalFile();
+        if (name) {
+          setLoadedMsg(`Прогресс загружен: ${name}`);
+          scheduleAutoDismiss();
+        }
+      } catch (err) {
+        if ((err as Error)?.name !== 'AbortError') {
+          setErrorMsg(err instanceof Error ? err.message : 'Не удалось открыть файл');
+        }
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    fileInputRef.current?.click();
+  };
+
+  const handleFileSelected = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setErrorMsg(null);
+    setBusy(true);
+    try {
+      const name = await onImportBackupFile(file);
+      setLoadedMsg(`Прогресс загружен: ${name}`);
+      scheduleAutoDismiss();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Неверный формат файла бэкапа');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const groups = getGroupsForMode(sortMode);
   const overall = computeGroupProgress(allKanji, progress);
 
@@ -36,31 +152,100 @@ export function HomeScreen({
 
   return (
     <>
-      {sync.localFileStatus === 'prompt' && (
-        <button
-          type="button"
-          className="card row-between"
-          style={{
-            borderColor: 'var(--warn)',
-            background: 'var(--warn-soft)',
-            textAlign: 'left',
-          }}
-          onClick={onGrantLocalFile}
-        >
-          <div className="row" style={{ gap: 10 }}>
-            <HardDrive size={18} color="var(--warn)" />
-            <div>
-              <div style={{ fontWeight: 600, fontSize: 13 }}>
-                Подключить локальный файл бэкапа
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".json,application/json"
+        style={{ display: 'none' }}
+        onChange={handleFileSelected}
+      />
+
+      {showWidget &&
+        (loadedMsg ? (
+          <div className="card backup-prompt-card backup-prompt-success">
+            <div className="backup-prompt-head">
+              <div className="row" style={{ gap: 10 }}>
+                <div className="backup-prompt-icon">
+                  <CheckCircle2 size={18} />
+                </div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>{loadedMsg}</div>
               </div>
-              <div className="small muted">
-                Нажмите, чтобы синхронизировать {sync.localFileName || 'файл'}
-              </div>
+              <button
+                type="button"
+                className="backup-prompt-close"
+                aria-label="Скрыть"
+                onClick={() => {
+                  setLoadedMsg(null);
+                  onDismissBackupPrompt();
+                }}
+              >
+                <X size={16} />
+              </button>
             </div>
           </div>
-          <ChevronRight size={18} color="var(--warn)" />
-        </button>
-      )}
+        ) : (
+          <div className={`card backup-prompt-card ${isPromptReconnect ? 'is-reconnect' : ''}`}>
+            <div className="backup-prompt-head">
+              <div className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
+                <div className="backup-prompt-icon">
+                  {isPromptReconnect ? <HardDrive size={18} /> : <FolderUp size={18} />}
+                </div>
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 13.5, lineHeight: 1.3 }}>
+                    {isPromptReconnect ? 'Подключить файл бэкапа' : 'Загрузить файл прогресса'}
+                  </div>
+                  <div className="small muted" style={{ marginTop: 2 }}>
+                    {isPromptReconnect
+                      ? `Синхронизировать ${sync.localFileName || 'файл'} для восстановления прогресса`
+                      : 'Выберите резервную копию (.json), чтобы сразу восстановить прогресс и настройки'}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="backup-prompt-close"
+                aria-label="Скрыть"
+                onClick={onDismissBackupPrompt}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="backup-prompt-actions">
+              <button
+                type="button"
+                className="btn btn-sm backup-prompt-btn"
+                disabled={busy}
+                onClick={handlePrimaryLoad}
+              >
+                <FolderUp size={15} />
+                <span>
+                  {busy
+                    ? 'Загрузка…'
+                    : isPromptReconnect
+                      ? 'Подключить'
+                      : 'Выбрать файл'}
+                </span>
+              </button>
+              {isPromptReconnect && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={busy}
+                  onClick={handlePickOtherFile}
+                >
+                  Другой файл
+                </button>
+              )}
+            </div>
+
+            {errorMsg && (
+              <div className="small" style={{ color: 'var(--danger)' }}>
+                {errorMsg}
+              </div>
+            )}
+          </div>
+        ))}
 
       {/* Overall progress summary + Quick continue CTA */}
       <div className="tablet-two-col tablet-equal-height">
