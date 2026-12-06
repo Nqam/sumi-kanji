@@ -35,25 +35,25 @@ describe('official MEXT 2020 & JEES dataset', () => {
     }
   });
 
-  it('matches official JEES-anchored JLPT counts and includes all 103 JEES 4kyu kanji in N5', () => {
+  it('matches OpenJLPT 2026 JLPT counts with 100% Joyo coverage', () => {
     const jlptCounts: Record<string, number> = {};
     for (const e of entries) {
       const key = e.j === null ? 'null' : String(e.j);
       jlptCounts[key] = (jlptCounts[key] || 0) + 1;
     }
     expect(jlptCounts).toEqual({
-      '5': 103,
-      '4': 181,
-      '3': 370,
-      '2': 369,
-      '1': 956,
-      null: 157,
+      '5': 84,
+      '4': 169,
+      '3': 387,
+      '2': 398,
+      '1': 1098,
     });
 
-    const coreN5 = ['駅', '花', '魚', '空', '口', '耳', '手', '新', '足', '店', '道', '買', '目', '立'];
     const byChar = new Map(entries.map((e) => [e.k, e]));
-    for (const k of coreN5) {
-      expect(byChar.get(k)?.j).toBe(5);
+    expect(byChar.get('誰')?.j).toBe(5);
+    expect(byChar.get('鍋')?.j).toBe(3);
+    for (const k of ['俺', '鍵', '麺', '叱', '剥']) {
+      expect(byChar.get(k)?.j).toBe(1);
     }
   });
 

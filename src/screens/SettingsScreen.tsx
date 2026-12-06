@@ -811,7 +811,7 @@ export function SettingsScreen({
             GitHub
           </a>
         </div>
-        <div>MEXT (2020) · EDRDG KANJIDIC2 · KanjiVG (CC BY-SA 3.0)</div>
+        <div>MEXT (2020) · OpenJLPT (2026, CC BY-SA 4.0) · KANJIDIC2 · KanjiVG (CC BY-SA 3.0)</div>
       </footer>
     </>
   );

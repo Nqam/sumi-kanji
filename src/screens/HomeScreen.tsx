@@ -129,7 +129,7 @@ export function HomeScreen({
       <div className="small muted" style={{ padding: '0 4px', marginTop: -6 }}>
         {sortMode === 'grade'
           ? 'Официальный стандарт MEXT (с 2020 г.): 1 026 Кёику + 1 110 Дзёё'
-          : 'База JEES (официальные списки 1–4級); с 2010 г. Japan Foundation не публикует списки N5–N1'}
+          : 'Актуальная база OpenJLPT (2026) / Jisho.org — все 2 136 Дзёё кандзи распределены по N5–N1'}
       </div>
 
       {/* Groups list */}
