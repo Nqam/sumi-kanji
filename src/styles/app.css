@@ -1,3 +1,19 @@
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+}
+
+@media (display-mode: standalone) {
+  :root {
+    --safe-top: max(24px, env(safe-area-inset-top, 0px));
+  }
+}
+
+@media (display-mode: standalone) and (min-width: 768px) {
+  :root {
+    --safe-top: max(34px, env(safe-area-inset-top, 0px));
+  }
+}
+
 *,
 *::before,
 *::after {
@@ -63,7 +79,7 @@ button {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
-  padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+  padding: calc(10px + var(--safe-top)) 16px 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -459,14 +475,8 @@ button {
   display: flex;
   flex-direction: column;
   background: var(--bg);
-  padding: calc(24px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom));
+  padding: calc(18px + var(--safe-top)) 16px calc(20px + env(safe-area-inset-bottom));
   gap: 12px;
-}
-
-@media (display-mode: standalone) {
-  .session-shell {
-    padding-top: calc(28px + env(safe-area-inset-top));
-  }
 }
 
 .session-topbar {
@@ -814,7 +824,7 @@ button {
 
   .app-header {
     grid-area: header;
-    padding: 14px 28px;
+    padding: calc(14px + var(--safe-top)) 28px 14px;
     justify-content: flex-end;
   }
 
@@ -839,7 +849,7 @@ button {
     height: 100dvh;
     border-top: none;
     border-right: 1px solid var(--border);
-    padding: 18px 12px;
+    padding: calc(18px + var(--safe-top)) 12px calc(18px + env(safe-area-inset-bottom));
     display: flex;
     flex-direction: column;
     justify-content: flex-start;
@@ -905,7 +915,7 @@ button {
 
   .session-shell {
     max-width: 960px;
-    padding: calc(20px + env(safe-area-inset-top)) 28px calc(24px + env(safe-area-inset-bottom));
+    padding: calc(18px + var(--safe-top)) 28px calc(24px + env(safe-area-inset-bottom));
     gap: 16px;
   }
 
