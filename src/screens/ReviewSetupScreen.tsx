@@ -49,6 +49,19 @@ export function ReviewSetupScreen({
     settings.reviewIncludeNew,
   ]);
 
+  const learningPool = useMemo(
+    () => scopedKanji.filter((k) => (progress[k.k]?.status ?? 'new') === 'learning'),
+    [scopedKanji, progress],
+  );
+
+  const poolMode = settings.reviewPoolMode ?? 'random_percent';
+  const activeReviewCount =
+    poolMode === 'learning_only' ? learningPool.length : eligiblePool.length;
+  const randomMinCount =
+    eligiblePool.length > 0 ? Math.max(1, Math.round(eligiblePool.length * 0.1)) : 0;
+  const randomMaxCount =
+    eligiblePool.length > 0 ? Math.max(1, Math.round(eligiblePool.length * 0.3)) : 0;
+
   const scopeTitle =
     scopeId === 'all'
       ? 'Случайное повторение'
@@ -165,17 +178,23 @@ export function ReviewSetupScreen({
 
         <div>
           <div className="small muted" style={{ marginBottom: 6 }}>
-            Количество иероглифов
+            Режим повторения
           </div>
           <div className="segmented">
-            {[5, 10, 15, 20].map((cnt) => (
+            {(
+              [
+                ['random_percent', '10–30% пула'],
+                ['learning_only', 'В процессе'],
+                ['full_pool', 'Весь пул'],
+              ] as const
+            ).map(([mode, label]) => (
               <button
-                key={cnt}
+                key={mode}
                 type="button"
-                className={`segmented-btn ${settings.reviewCount === cnt ? 'active' : ''}`}
-                onClick={() => onUpdateSettings({ reviewCount: cnt })}
+                className={`segmented-btn ${poolMode === mode ? 'active' : ''}`}
+                onClick={() => onUpdateSettings({ reviewPoolMode: mode })}
               >
-                {cnt}
+                {label}
               </button>
             ))}
           </div>
@@ -184,23 +203,35 @@ export function ReviewSetupScreen({
 
       <div className="card tablet-span-full" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div className="row-between">
-          <span className="small muted">Доступно в пуле:</span>
-          <span className="pill">{eligiblePool.length} кандзи</span>
+          <span className="small muted">
+            {poolMode === 'learning_only'
+              ? 'В процессе изучения:'
+              : poolMode === 'random_percent'
+                ? 'Случайно (10–30% от пула):'
+                : 'Весь выбранный пул:'}
+          </span>
+          <span className="pill">
+            {poolMode === 'random_percent' && eligiblePool.length > 0
+              ? `${randomMinCount}–${randomMaxCount} из ${eligiblePool.length} кандзи`
+              : `${activeReviewCount} кандзи`}
+          </span>
         </div>
 
         <button
           type="button"
           className="btn btn-primary btn-full"
-          disabled={eligiblePool.length === 0}
+          disabled={activeReviewCount === 0}
           onClick={() => onStartReview(scopedKanji, scopeTitle)}
         >
           <Shuffle size={17} />
           <span>Начать повторение</span>
         </button>
 
-        {eligiblePool.length === 0 && (
+        {activeReviewCount === 0 && (
           <div className="small muted" style={{ textAlign: 'center' }}>
-            Отметьте иероглифы или включите «Новые иероглифы», чтобы собрать пул для повторения.
+            {poolMode === 'learning_only'
+              ? 'В этом разделе пока нет иероглифов в процессе изучения.'
+              : 'Отметьте иероглифы или включите «Новые иероглифы», чтобы собрать пул для повторения.'}
           </div>
         )}
       </div>

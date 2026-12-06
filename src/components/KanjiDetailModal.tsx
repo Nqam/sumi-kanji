@@ -148,8 +148,8 @@ export function KanjiDetailModal({
           </div>
         )}
 
-        {progress && (progress.drawAttempts > 0 || progress.quizAttempts > 0) && (
-          <div className="card" style={{ background: 'var(--surface-muted)', padding: '10px 12px' }}>
+        {progress && (progress.drawAttempts > 0 || progress.quizAttempts > 0 || (progress.masteryDraws ?? 0) > 0) && (
+          <div className="card" style={{ background: 'var(--surface-muted)', padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 4 }}>
             <div className="row-between small">
               <span>
                 Рисование: <strong>{progress.drawSuccess}/{progress.drawAttempts}</strong>
@@ -159,6 +159,11 @@ export function KanjiDetailModal({
                 Тесты: <strong>{progress.quizSuccess}/{progress.quizAttempts}</strong>
               </span>
             </div>
+            {!isKnown && (
+              <div className="small muted">
+                Без подсказок 90%+: <strong>{Math.min(3, progress.masteryDraws ?? 0)}/3</strong>
+              </div>
+            )}
           </div>
         )}
 

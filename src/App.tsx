@@ -42,10 +42,13 @@ import {
   type SyncStatusState,
 } from './lib/syncManager';
 import {
+  chooseNewLocalFile,
+  exportBackupDownload,
   importBackupFromFile,
   openExistingLocalFile,
   readLocalFile,
   requestHandlePermission,
+  supportsFileSystemAccess,
 } from './lib/localFileSync';
 import { loadSyncSnapshot } from './lib/storage';
 import { HomeScreen } from './screens/HomeScreen';
@@ -276,8 +279,21 @@ export function App() {
   );
 
   const handleRecordTask = useCallback(
-    (kanjiChar: string, kind: 'draw' | 'quiz', passed: boolean, drawScore = 0) => {
-      const next = recordTaskOutcome(payloadRef.current, kanjiChar, kind, passed, drawScore);
+    (
+      kanjiChar: string,
+      kind: 'draw' | 'quiz',
+      passed: boolean,
+      drawScore = 0,
+      usedHint = false
+    ) => {
+      const next = recordTaskOutcome(
+        payloadRef.current,
+        kanjiChar,
+        kind,
+        passed,
+        drawScore,
+        usedHint
+      );
       payloadRef.current = next;
       setPayload(next);
       void persistProgressChange(next, false, updateSyncPatch);
@@ -367,6 +383,37 @@ export function App() {
     return file.name;
   };
 
+  const handleCreateNewLocalFile = async (): Promise<string> => {
+    if (supportsFileSystemAccess()) {
+      const fileName = await chooseNewLocalFile(payloadRef.current);
+      const now = Date.now();
+      saveLocalLastSynced(now);
+      handleUpdateSettings({ localFileName: fileName });
+      updateSyncPatch({
+        localFileStatus: 'granted',
+        localFileName: fileName,
+        localLastSynced: now,
+        lastError: null,
+      });
+      dismissBackupPrompt();
+      showBackupToast(`Файл бэкапа создан: ${fileName}`);
+      return fileName;
+    }
+
+    const fileName = 'sumi-kanji-backup.json';
+    exportBackupDownload(payloadRef.current, fileName);
+    const now = Date.now();
+    saveLocalLastSynced(now);
+    updateSyncPatch({
+      localFileName: fileName,
+      localLastSynced: now,
+      lastError: null,
+    });
+    dismissBackupPrompt();
+    showBackupToast(`Скачан новый файл: ${fileName}`);
+    return fileName;
+  };
+
   const startLessonForGroup = (group: KanjiGroup) => {
     const groupItems = allKanji.filter(group.filter);
     if (groupItems.length === 0) return;
@@ -445,7 +492,13 @@ export function App() {
           onMarkKnown={(k) => handleSetKanjiStatus(k, 'known')}
           onCompleteSession={handleCompleteSession}
           onChangeStudyFontScale={(scale) => handleUpdateSettings({ studyFontScale: scale })}
-          onClose={() => setActiveSession(null)}
+          onClose={(hadProgress) => {
+            setActiveSession(null);
+            if (hadProgress) {
+              void persistProgressChange(payloadRef.current, true, updateSyncPatch);
+              showBackupToast('Прогресс по пройденным иероглифам сохранён');
+            }
+          }}
           onNextLesson={activeGroup ? () => startLessonForGroup(activeGroup) : undefined}
         />
       </>
@@ -584,6 +637,7 @@ export function App() {
                 onStartQuickLesson={startLessonForGroup}
                 onGrantLocalFile={handleGrantLocalFile}
                 onOpenLocalFile={handleOpenLocalFile}
+                onCreateNewLocalFile={handleCreateNewLocalFile}
                 onImportBackupFile={handleImportBackupFile}
               />
             )}

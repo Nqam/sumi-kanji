@@ -132,4 +132,57 @@ describe('sessionBuilder', () => {
     expect(similar.length).toBe(3);
     expect(similar.map((k) => k.k)).not.toContain('日');
   });
+
+  it('supports random_percent (10-30%), learning_only, and full_pool review modes', () => {
+    const largePool: KanjiEntry[] = Array.from({ length: 100 }, (_, i) => ({
+      k: String.fromCodePoint(0x4e00 + i),
+      g: 1,
+      j: 5,
+      s: 4,
+      f: i + 1,
+      ru: [`слово ${i}`],
+      en: [`word ${i}`],
+      on: ['オン'],
+      kun: ['くん'],
+    }));
+    const progress: Record<string, KanjiProgress> = {};
+    largePool.slice(0, 12).forEach((k) => {
+      progress[k.k] = makeProg('learning');
+    });
+    largePool.slice(12, 20).forEach((k) => {
+      progress[k.k] = makeProg('mastered');
+    });
+
+    const randomSession = buildReviewSession(largePool, largePool, progress, {
+      reviewIncludeKnown: true,
+      reviewIncludeLearned: true,
+      reviewIncludeNew: true,
+      reviewExerciseMode: 'alternate',
+      reviewPoolMode: 'random_percent',
+      reviewCount: 10,
+    });
+    expect(randomSession.kanjiList.length).toBeGreaterThanOrEqual(10);
+    expect(randomSession.kanjiList.length).toBeLessThanOrEqual(30);
+
+    const learningSession = buildReviewSession(largePool, largePool, progress, {
+      reviewIncludeKnown: true,
+      reviewIncludeLearned: true,
+      reviewIncludeNew: true,
+      reviewExerciseMode: 'alternate',
+      reviewPoolMode: 'learning_only',
+      reviewCount: 10,
+    });
+    expect(learningSession.kanjiList.length).toBe(12);
+    expect(learningSession.kanjiList.every((k) => progress[k.k]?.status === 'learning')).toBe(true);
+
+    const fullSession = buildReviewSession(largePool, largePool, progress, {
+      reviewIncludeKnown: true,
+      reviewIncludeLearned: true,
+      reviewIncludeNew: true,
+      reviewExerciseMode: 'alternate',
+      reviewPoolMode: 'full_pool',
+      reviewCount: 10,
+    });
+    expect(fullSession.kanjiList.length).toBe(100);
+  });
 });

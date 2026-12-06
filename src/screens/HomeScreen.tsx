@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent } from 'react';
-import { ChevronRight, FolderUp, HardDrive, Play, Sparkles, X } from 'lucide-react';
+import { ChevronRight, FilePlus2, FolderUp, HardDrive, Play, Sparkles, X } from 'lucide-react';
 import type { KanjiEntry, KanjiProgress, SortMode } from '../types/kanji';
 import { computeGroupProgress, getGroupsForMode, type KanjiGroup } from '../lib/groups';
 import { supportsFileSystemAccess } from '../lib/localFileSync';
@@ -17,6 +17,7 @@ interface HomeScreenProps {
   onStartQuickLesson: (group: KanjiGroup) => void;
   onGrantLocalFile: () => Promise<string | null>;
   onOpenLocalFile: () => Promise<string | null>;
+  onCreateNewLocalFile: () => Promise<string>;
   onImportBackupFile: (file: File) => Promise<string>;
 }
 
@@ -32,6 +33,7 @@ export function HomeScreen({
   onStartQuickLesson,
   onGrantLocalFile,
   onOpenLocalFile,
+  onCreateNewLocalFile,
   onImportBackupFile,
 }: HomeScreenProps) {
   const [busy, setBusy] = useState(false);
@@ -39,10 +41,8 @@ export function HomeScreen({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const isPromptReconnect = sync.localFileStatus === 'prompt';
-  const alreadyLoaded = sync.localLastSynced !== null;
-  const showWidget = isPromptReconnect
-    ? !backupPromptDismissed
-    : !backupPromptDismissed && !alreadyLoaded;
+  const isFileConnected = sync.localFileStatus === 'granted';
+  const showWidget = !isFileConnected && !backupPromptDismissed;
 
   const handlePrimaryLoad = async () => {
     setErrorMsg(null);
@@ -93,6 +93,20 @@ export function HomeScreen({
     fileInputRef.current?.click();
   };
 
+  const handleCreateNewFile = async () => {
+    setErrorMsg(null);
+    setBusy(true);
+    try {
+      await onCreateNewLocalFile();
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') {
+        setErrorMsg(err instanceof Error ? err.message : 'Не удалось создать файл');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleFileSelected = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -137,12 +151,12 @@ export function HomeScreen({
                 </div>
                 <div>
                   <div style={{ fontWeight: 600, fontSize: 13.5, lineHeight: 1.3 }}>
-                    {isPromptReconnect ? 'Подключить файл бэкапа' : 'Загрузить файл прогресса'}
+                    {isPromptReconnect ? 'Подключить файл бэкапа' : 'Подключите файл резервной копии'}
                   </div>
                   <div className="small muted" style={{ marginTop: 2 }}>
                     {isPromptReconnect
                       ? `Синхронизировать ${sync.localFileName || 'файл'} для восстановления прогресса`
-                      : 'Выберите резервную копию (.json), чтобы сразу восстановить прогресс и настройки'}
+                      : 'Восстановите прогресс из существующего .json или создайте новый файл для сохранения'}
                   </div>
                 </div>
               </div>
@@ -168,14 +182,23 @@ export function HomeScreen({
                   {busy
                     ? 'Загрузка…'
                     : isPromptReconnect
-                      ? 'Подключить'
-                      : 'Выбрать файл'}
+                      ? 'Подключить файл'
+                      : 'Восстановить из файла'}
                 </span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={busy}
+                onClick={handleCreateNewFile}
+              >
+                <FilePlus2 size={15} />
+                <span>Создать новый файл</span>
               </button>
               {isPromptReconnect && (
                 <button
                   type="button"
-                  className="btn btn-secondary btn-sm"
+                  className="btn btn-ghost btn-sm"
                   disabled={busy}
                   onClick={handlePickOtherFile}
                 >

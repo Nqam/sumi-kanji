@@ -14,7 +14,7 @@ interface KanjiCanvasProps {
   flashMode?: boolean;
   showStrokeCountHint?: boolean;
   hapticsEnabled?: boolean;
-  onVerified: (result: StrokeVerifyResult) => void;
+  onVerified: (result: StrokeVerifyResult, usedHint?: boolean) => void;
   onContinue?: () => void;
   continueLabel?: string;
 }
@@ -45,12 +45,14 @@ export function KanjiCanvas({
 
   const safePrefilled = Math.max(0, Math.min(prefilledCount, Math.max(0, expectedPaths.length - 1)));
   const remainingTarget = Math.max(0, expectedPaths.length - safePrefilled);
+  const hintUsedRef = useRef(initialGhost || flashMode || safePrefilled > 0);
 
   // Reset when expectedPaths changes (new question)
   useEffect(() => {
     strokesRef.current = [];
     currentStrokeRef.current = null;
     activePointerId.current = null;
+    hintUsedRef.current = initialGhost || flashMode || safePrefilled > 0;
     setStrokeCount(0);
     setResult(null);
     setShowGhost(initialGhost);
@@ -225,10 +227,11 @@ export function KanjiCanvas({
     if (hapticsEnabled && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       navigator.vibrate(res.passed ? 14 : [20, 35, 20]);
     }
-    onVerified(res);
+    onVerified(res, hintUsedRef.current);
   };
 
   const triggerPeek = () => {
+    hintUsedRef.current = true;
     if (flashTimerRef.current !== null) {
       window.clearTimeout(flashTimerRef.current);
     }
@@ -263,7 +266,13 @@ export function KanjiCanvas({
           <button
             type="button"
             className="btn btn-ghost btn-sm"
-            onClick={() => setShowGhost((g) => !g)}
+            onClick={() =>
+              setShowGhost((g) => {
+                const next = !g;
+                if (next) hintUsedRef.current = true;
+                return next;
+              })
+            }
           >
             {showGhost ? <EyeOff size={15} /> : <Eye size={15} />}
             <span>{showGhost ? 'Скрыть контур' : 'Подсказка'}</span>

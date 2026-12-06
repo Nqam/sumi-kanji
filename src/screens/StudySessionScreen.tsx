@@ -44,12 +44,13 @@ interface StudySessionScreenProps {
     kanjiChar: string,
     kind: 'draw' | 'quiz',
     passed: boolean,
-    drawScore?: number
+    drawScore?: number,
+    usedHint?: boolean
   ) => void;
   onMarkKnown: (kanjiChar: string) => void;
   onCompleteSession: (countAsLesson: boolean) => Promise<void>;
   onChangeStudyFontScale?: (scale: UserSettings['studyFontScale']) => void;
-  onClose: () => void;
+  onClose: (hadProgress?: boolean) => void;
   onNextLesson?: () => void;
 }
 
@@ -266,7 +267,7 @@ export function StudySessionScreen({
     list.forEach((item) => onRecordResult(item.k, 'quiz', passed));
   };
 
-  const handleDrawVerified = (res: StrokeVerifyResult) => {
+  const handleDrawVerified = (res: StrokeVerifyResult, usedHint = false) => {
     if (!currentStep) return;
     if (scoredStepIdsRef.current.has(currentStep.id)) {
       // Subsequent "Ещё раз" practice on the same step does not inflate stats
@@ -278,7 +279,14 @@ export function StudySessionScreen({
     if (res.passed) setTasksCorrect((c) => c + 1);
     else enqueueRetryIfNeeded(currentStep);
 
-    onRecordResult(currentStep.kanji.k, 'draw', res.passed, res.score);
+    const stepUsedHint =
+      usedHint ||
+      currentStep.type === 'draw_step_by_step' ||
+      currentStep.type === 'draw_guided' ||
+      currentStep.type === 'draw_complete' ||
+      currentStep.type === 'draw_flash';
+
+    onRecordResult(currentStep.kanji.k, 'draw', res.passed, res.score, stepUsedHint);
   };
 
   if (finished) {
@@ -374,7 +382,7 @@ export function StudySessionScreen({
                 <span>Следующий урок</span>
               </button>
             )}
-            <button type="button" className="btn btn-secondary btn-full" onClick={onClose}>
+            <button type="button" className="btn btn-secondary btn-full" onClick={() => onClose(false)}>
               <span>На главную</span>
             </button>
           </div>
@@ -389,7 +397,7 @@ export function StudySessionScreen({
         <div className="card" style={{ padding: 22, textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ fontWeight: 700, fontSize: 17 }}>Нет заданий в сессии</div>
           <div className="small muted">В выбранном разделе пока нет доступных иероглифов.</div>
-          <button type="button" className="btn btn-primary btn-full" onClick={onClose}>
+          <button type="button" className="btn btn-primary btn-full" onClick={() => onClose(false)}>
             На главную
           </button>
         </div>
@@ -436,7 +444,7 @@ export function StudySessionScreen({
         <button
           type="button"
           className="session-close-btn"
-          onClick={onClose}
+          onClick={() => onClose(tasksDone > 0 && !finished)}
           aria-label="Выйти"
         >
           <X size={20} />
@@ -765,7 +773,7 @@ export function StudySessionScreen({
               expectedPaths={expectedPaths}
               showStrokeCountHint={settings.showStrokeCountHint}
               hapticsEnabled={settings.hapticsEnabled}
-              onVerified={handleDrawVerified}
+              onVerified={(res) => handleDrawVerified(res, true)}
               onContinue={advance}
             />
           )}

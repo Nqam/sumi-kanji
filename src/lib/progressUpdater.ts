@@ -40,6 +40,7 @@ export function getOrCreateKanjiProgress(
       quizAttempts: 0,
       quizSuccess: 0,
       streak: 0,
+      masteryDraws: 0,
       lastReviewed: 0,
       updatedAt: 0,
     }
@@ -56,6 +57,7 @@ export function setKanjiStatus(
   const next: KanjiProgress = {
     ...prev,
     status,
+    masteryDraws: status === 'new' ? 0 : prev.masteryDraws ?? 0,
     lastReviewed: status === 'new' ? 0 : now,
     updatedAt: now,
   };
@@ -74,17 +76,21 @@ export function recordTaskOutcome(
   kanji: string,
   kind: 'draw' | 'quiz',
   passed: boolean,
-  drawScore = 0
+  drawScore = 0,
+  usedHint = false
 ): BackupPayload {
   const now = Date.now();
   const today = getLocalDateKey(now);
   const prev = getOrCreateKanjiProgress(payload.progress, kanji);
 
   const nextStreak = passed ? prev.streak + 1 : 0;
+  const prevMasteryDraws = prev.masteryDraws ?? 0;
+  const qualifiesForMastery = kind === 'draw' && passed && drawScore >= 90 && !usedHint;
+  const nextMasteryDraws = qualifiesForMastery ? prevMasteryDraws + 1 : prevMasteryDraws;
+
   let nextStatus: KanjiStatus = prev.status;
-  if (prev.status !== 'known') {
-    const totalSuccess = prev.drawSuccess + prev.quizSuccess + (passed ? 1 : 0);
-    if (nextStreak >= 3 && totalSuccess >= 3) {
+  if (prev.status !== 'known' && prev.status !== 'mastered') {
+    if (nextMasteryDraws >= 3) {
       nextStatus = 'mastered';
     } else if (prev.status === 'new') {
       nextStatus = 'learning';
@@ -100,6 +106,7 @@ export function recordTaskOutcome(
     quizAttempts: prev.quizAttempts + (kind === 'quiz' ? 1 : 0),
     quizSuccess: prev.quizSuccess + (kind === 'quiz' && passed ? 1 : 0),
     streak: nextStreak,
+    masteryDraws: nextMasteryDraws,
     lastReviewed: now,
     updatedAt: now,
   };

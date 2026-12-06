@@ -183,21 +183,27 @@ export function GroupDetailScreen({
               <span className="kanji-grid-legend-bar" aria-hidden="true" />
               <span>100%</span>
             </div>
+            <div className="row" style={{ gap: 6 }}>
+              <span className="kanji-grid-legend-swatch mastered" aria-hidden="true" />
+              <span>Выучен / Знаю</span>
+            </div>
           </div>
 
           <div className="kanji-grid">
             {filteredItems.map((item) => {
-              const st = progress[item.k]?.status ?? 'new';
-              const acc = computeKanjiAccuracy(progress[item.k]);
-              const hue =
-                acc.studied && acc.percent !== null ? accuracyToHue(acc.percent) : undefined;
+              const prog = progress[item.k];
+              const st = prog?.status ?? 'new';
+              const acc = computeKanjiAccuracy(prog);
+              // Gradient applies only to in-progress ('learning') kanji; mastered/known get pale-white highlight
+              const showGradient = st === 'learning' && acc.studied && acc.percent !== null;
+              const hue = showGradient && acc.percent !== null ? accuracyToHue(acc.percent) : undefined;
               const soften =
-                acc.studied && acc.percent !== null ? accuracyToSoften(acc.percent) : undefined;
+                showGradient && acc.percent !== null ? accuracyToSoften(acc.percent) : undefined;
               const titleText =
                 acc.attempts > 0
                   ? `${item.ru.join(', ')} · Точность: ${acc.percent}% (${acc.correct}/${acc.attempts})`
                   : acc.studied
-                    ? `${item.ru.join(', ')} · Изучен`
+                    ? `${item.ru.join(', ')} · Выучен`
                     : item.ru.join(', ');
 
               return (

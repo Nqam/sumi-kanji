@@ -18,7 +18,8 @@ interface MiniGameScreenProps {
     kanjiChar: string,
     kind: 'draw' | 'quiz',
     passed: boolean,
-    drawScore?: number
+    drawScore?: number,
+    usedHint?: boolean
   ) => void;
   onRecordBlitzBest: (score: number) => void;
   onSessionFlush?: () => void;
@@ -651,11 +652,11 @@ function BlitzMiniGame({
     nextTimerRef.current = window.setTimeout(advanceQuestion, 280);
   };
 
-  const handleBlitzDrawVerified = (res: StrokeVerifyResult) => {
+  const handleBlitzDrawVerified = (res: StrokeVerifyResult, usedHint = false) => {
     if (finished || !currentKanji || scoredDrawIdxRef.current.has(qIdx)) return;
     scoredDrawIdxRef.current.add(qIdx);
     setAnswered((a) => a + 1);
-    onRecordResult(currentKanji.k, 'draw', res.passed, res.score);
+    onRecordResult(currentKanji.k, 'draw', res.passed, res.score, usedHint);
     if (res.passed) {
       const nextCombo = combo + 1;
       const mult = getBlitzMultiplier(nextCombo, 'draw');

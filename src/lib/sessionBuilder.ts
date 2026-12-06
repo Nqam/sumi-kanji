@@ -372,11 +372,15 @@ export function buildReviewSession(
   settings: Pick<
     UserSettings,
     'reviewIncludeKnown' | 'reviewIncludeLearned' | 'reviewIncludeNew' | 'reviewExerciseMode' | 'reviewCount'
-  >,
+  > & { reviewPoolMode?: UserSettings['reviewPoolMode'] },
   title = 'Случайное повторение'
 ): StudySession {
+  const poolMode = settings.reviewPoolMode;
   const filtered = poolKanji.filter((k) => {
     const st = progress[k.k]?.status ?? 'new';
+    if (poolMode === 'learning_only') {
+      return st === 'learning';
+    }
     if (st === 'known') return settings.reviewIncludeKnown;
     if (st === 'learning' || st === 'mastered') return settings.reviewIncludeLearned;
     return settings.reviewIncludeNew;
@@ -391,7 +395,20 @@ export function buildReviewSession(
     .sort((a, b) => a.key - b.key)
     .map((x) => x.k);
 
-  const selected = weighted.slice(0, Math.max(1, settings.reviewCount));
+  let selected: KanjiEntry[];
+  if (poolMode === 'learning_only' || poolMode === 'full_pool') {
+    selected = weighted;
+  } else if (poolMode === 'random_percent') {
+    if (weighted.length === 0) {
+      selected = [];
+    } else {
+      const pct = 10 + Math.floor(Math.random() * 21); // 10%..30%
+      const count = Math.min(weighted.length, Math.max(1, Math.round((weighted.length * pct) / 100)));
+      selected = weighted.slice(0, count);
+    }
+  } else {
+    selected = weighted.slice(0, Math.max(1, settings.reviewCount));
+  }
   const steps: SessionStep[] = [];
   let seq = 0;
 

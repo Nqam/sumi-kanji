@@ -31,6 +31,7 @@ export interface KanjiProgress {
   quizAttempts: number;
   quizSuccess: number;
   streak: number;
+  masteryDraws?: number;
   lastReviewed: number;
   updatedAt: number;
 }
@@ -56,6 +57,8 @@ export interface GlobalStats {
   blitzBestScore?: number;
 }
 
+export type ReviewPoolMode = 'random_percent' | 'learning_only' | 'full_pool';
+
 export interface UserSettings {
   sortMode: SortMode;
   lessonSize: number;
@@ -73,6 +76,7 @@ export interface UserSettings {
   reviewIncludeLearned: boolean;
   reviewIncludeNew: boolean;
   reviewExerciseMode: 'alternate' | 'draw' | 'choice';
+  reviewPoolMode: ReviewPoolMode;
   reviewCount: number;
   reviewScopeId: string;
   lessonIncludeStepByStep: boolean;
@@ -134,6 +138,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   reviewIncludeLearned: true,
   reviewIncludeNew: false,
   reviewExerciseMode: 'alternate',
+  reviewPoolMode: 'random_percent',
   reviewCount: 10,
   reviewScopeId: 'all',
   lessonIncludeStepByStep: true,
