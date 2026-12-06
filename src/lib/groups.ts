@@ -1,0 +1,163 @@
+import type { KanjiEntry, KanjiProgress, SortMode } from '../types/kanji';
+
+export interface KanjiGroup {
+  id: string;
+  mode: SortMode;
+  title: string;
+  subtitle: string;
+  badge: string;
+  filter: (k: KanjiEntry) => boolean;
+}
+
+export const GRADE_GROUPS: KanjiGroup[] = [
+  {
+    id: 'grade-1',
+    mode: 'grade',
+    title: '1 класс',
+    subtitle: 'Базовые иероглифы (Кёику)',
+    badge: '1年',
+    filter: (k) => k.g === 1,
+  },
+  {
+    id: 'grade-2',
+    mode: 'grade',
+    title: '2 класс',
+    subtitle: 'Начальная школа',
+    badge: '2年',
+    filter: (k) => k.g === 2,
+  },
+  {
+    id: 'grade-3',
+    mode: 'grade',
+    title: '3 класс',
+    subtitle: 'Начальная школа',
+    badge: '3年',
+    filter: (k) => k.g === 3,
+  },
+  {
+    id: 'grade-4',
+    mode: 'grade',
+    title: '4 класс',
+    subtitle: 'Начальная школа',
+    badge: '4年',
+    filter: (k) => k.g === 4,
+  },
+  {
+    id: 'grade-5',
+    mode: 'grade',
+    title: '5 класс',
+    subtitle: 'Начальная школа',
+    badge: '5年',
+    filter: (k) => k.g === 5,
+  },
+  {
+    id: 'grade-6',
+    mode: 'grade',
+    title: '6 класс',
+    subtitle: 'Выпускной класс начальной школы',
+    badge: '6年',
+    filter: (k) => k.g === 6,
+  },
+  {
+    id: 'grade-8',
+    mode: 'grade',
+    title: 'Средняя школа',
+    subtitle: 'Остальные Дзёё кандзи',
+    badge: '中学',
+    filter: (k) => k.g === 8,
+  },
+];
+
+export const JLPT_GROUPS: KanjiGroup[] = [
+  {
+    id: 'jlpt-5',
+    mode: 'jlpt',
+    title: 'JLPT N5',
+    subtitle: 'Начальный уровень',
+    badge: 'N5',
+    filter: (k) => k.j === 5,
+  },
+  {
+    id: 'jlpt-4',
+    mode: 'jlpt',
+    title: 'JLPT N4',
+    subtitle: 'Базовый уровень',
+    badge: 'N4',
+    filter: (k) => k.j === 4,
+  },
+  {
+    id: 'jlpt-3',
+    mode: 'jlpt',
+    title: 'JLPT N3',
+    subtitle: 'Средний уровень',
+    badge: 'N3',
+    filter: (k) => k.j === 3,
+  },
+  {
+    id: 'jlpt-2',
+    mode: 'jlpt',
+    title: 'JLPT N2',
+    subtitle: 'Продвинутый уровень',
+    badge: 'N2',
+    filter: (k) => k.j === 2,
+  },
+  {
+    id: 'jlpt-1',
+    mode: 'jlpt',
+    title: 'JLPT N1',
+    subtitle: 'Свободное владение',
+    badge: 'N1',
+    filter: (k) => k.j === 1,
+  },
+  {
+    id: 'jlpt-none',
+    mode: 'jlpt',
+    title: 'Вне JLPT (Дзёё)',
+    subtitle: 'Дополнительные кандзи списка Дзёё',
+    badge: '常用',
+    filter: (k) => k.j === null,
+  },
+];
+
+export function getGroupsForMode(mode: SortMode): KanjiGroup[] {
+  return mode === 'grade' ? GRADE_GROUPS : JLPT_GROUPS;
+}
+
+export function getGroupById(id: string): KanjiGroup | undefined {
+  return [...GRADE_GROUPS, ...JLPT_GROUPS].find((g) => g.id === id);
+}
+
+export interface GroupProgressSummary {
+  total: number;
+  newCount: number;
+  learning: number;
+  mastered: number;
+  known: number;
+  completed: number;
+  percent: number;
+}
+
+export function computeGroupProgress(
+  items: KanjiEntry[],
+  progress: Record<string, KanjiProgress>
+): GroupProgressSummary {
+  let newCount = 0;
+  let learning = 0;
+  let mastered = 0;
+  let known = 0;
+
+  for (const item of items) {
+    const p = progress[item.k];
+    const status = p?.status ?? 'new';
+    if (status === 'known') known++;
+    else if (status === 'mastered') mastered++;
+    else if (status === 'learning') learning++;
+    else newCount++;
+  }
+
+  const total = items.length;
+  const completed = mastered + known;
+  const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+  return { total, newCount, learning, mastered, known, completed, percent };
+}

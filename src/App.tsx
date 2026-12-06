@@ -1,0 +1,368 @@
+import { useCallback, useEffect, useState } from 'react';
+import { BarChart3, BookOpen, Cloud, Shuffle } from 'lucide-react';
+import {
+  createEmptyBackup,
+  type BackupPayload,
+  type KanjiEntry,
+  type KanjiStatus,
+  type SortMode,
+  type UserSettings,
+} from './types/kanji';
+import { loadAllKanji } from './lib/dataLoader';
+import type { KanjiGroup } from './lib/groups';
+import {
+  buildLessonSession,
+  buildReviewSession,
+  type StudySession,
+} from './lib/sessionBuilder';
+import {
+  recordLessonCompleted,
+  recordTaskOutcome,
+  setKanjiStatus,
+} from './lib/progressUpdater';
+import {
+  initializeSync,
+  persistProgressChange,
+  type SyncStatusState,
+} from './lib/syncManager';
+import { readLocalFile, requestHandlePermission } from './lib/localFileSync';
+import { loadSyncSnapshot } from './lib/storage';
+import { HomeScreen } from './screens/HomeScreen';
+import { GroupDetailScreen } from './screens/GroupDetailScreen';
+import { StudySessionScreen } from './screens/StudySessionScreen';
+import { ReviewSetupScreen } from './screens/ReviewSetupScreen';
+import { StatsScreen } from './screens/StatsScreen';
+import { SettingsSyncScreen } from './screens/SettingsSyncScreen';
+import { KanjiDetailModal } from './components/KanjiDetailModal';
+
+type TabId = 'learn' | 'review' | 'stats' | 'sync';
+
+export function App() {
+  const [allKanji, setAllKanji] = useState<KanjiEntry[]>([]);
+  const [dataError, setDataError] = useState<string | null>(null);
+  const [payload, setPayload] = useState<BackupPayload>(() => loadSyncSnapshot());
+  const [sync, setSync] = useState<SyncStatusState>({
+    localFileStatus: 'none',
+    localFileName: '',
+    localLastSynced: null,
+    driveConnected: false,
+    driveFileName: 'sumi-kanji-backup.json',
+    driveLastSynced: null,
+    drivePending: false,
+    lastError: null,
+  });
+
+  const [tab, setTab] = useState<TabId>('learn');
+  const [activeGroup, setActiveGroup] = useState<KanjiGroup | null>(null);
+  const [selectedKanji, setSelectedKanji] = useState<KanjiEntry | null>(null);
+  const [activeSession, setActiveSession] = useState<StudySession | null>(null);
+
+  // Theme application
+  useEffect(() => {
+    const applyTheme = () => {
+      const mode = payload.settings.theme;
+      const dark =
+        mode === 'dark' ||
+        (mode === 'auto' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    };
+    applyTheme();
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    mq?.addEventListener?.('change', applyTheme);
+    return () => mq?.removeEventListener?.('change', applyTheme);
+  }, [payload.settings.theme]);
+
+  // Initial data & sync load
+  useEffect(() => {
+    loadAllKanji()
+      .then(setAllKanji)
+      .catch((err) =>
+        setDataError(err instanceof Error ? err.message : 'Ошибка загрузки данных')
+      );
+
+    initializeSync().then(({ payload: loaded, sync: syncState }) => {
+      setPayload(loaded);
+      setSync(syncState);
+    });
+  }, []);
+
+  const updateSyncPatch = useCallback((patch: Partial<SyncStatusState>) => {
+    setSync((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  // Auto-flush Drive when back online
+  useEffect(() => {
+    const onOnline = () => {
+      if (sync.drivePending) {
+        void persistProgressChange(payload, true, updateSyncPatch);
+      }
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [payload, sync.drivePending, updateSyncPatch]);
+
+  const commitPayload = useCallback(
+    (next: BackupPayload, immediate = false) => {
+      setPayload(next);
+      return persistProgressChange(next, immediate, updateSyncPatch);
+    },
+    [updateSyncPatch]
+  );
+
+  const handleUpdateSettings = useCallback(
+    (patch: Partial<UserSettings>) => {
+      setPayload((prev) => {
+        const next: BackupPayload = {
+          ...prev,
+          updatedAt: Date.now(),
+          settings: { ...prev.settings, ...patch },
+        };
+        void persistProgressChange(next, false, updateSyncPatch);
+        return next;
+      });
+    },
+    [updateSyncPatch]
+  );
+
+  const handleSetKanjiStatus = useCallback(
+    (kanjiChar: string, status: KanjiStatus) => {
+      setPayload((prev) => {
+        const next = setKanjiStatus(prev, kanjiChar, status);
+        void persistProgressChange(next, false, updateSyncPatch);
+        return next;
+      });
+    },
+    [updateSyncPatch]
+  );
+
+  const handleRecordTask = useCallback(
+    (kanjiChar: string, kind: 'draw' | 'quiz', passed: boolean, drawScore = 0) => {
+      setPayload((prev) => {
+        const next = recordTaskOutcome(prev, kanjiChar, kind, passed, drawScore);
+        void persistProgressChange(next, false, updateSyncPatch);
+        return next;
+      });
+    },
+    [updateSyncPatch]
+  );
+
+  const handleCompleteSession = useCallback(async () => {
+    let latest!: BackupPayload;
+    setPayload((prev) => {
+      latest = recordLessonCompleted(prev);
+      return latest;
+    });
+    if (latest) {
+      await persistProgressChange(latest, true, updateSyncPatch);
+    }
+  }, [updateSyncPatch]);
+
+  const handleGrantLocalFile = async () => {
+    const granted = await requestHandlePermission();
+    if (!granted) return;
+    const res = await readLocalFile();
+    if (res?.payload) {
+      await commitPayload(res.payload, true);
+    }
+    updateSyncPatch({
+      localFileStatus: 'granted',
+      localFileName: res?.fileName || sync.localFileName,
+      localLastSynced: Date.now(),
+    });
+  };
+
+  const startLessonForGroup = (group: KanjiGroup) => {
+    const groupItems = allKanji.filter(group.filter);
+    if (groupItems.length === 0) return;
+    const session = buildLessonSession(
+      group.title,
+      groupItems,
+      allKanji,
+      payload.progress,
+      payload.settings.lessonSize
+    );
+    setActiveGroup(group);
+    setActiveSession(session);
+  };
+
+  const startPracticeSingleKanji = (kanji: KanjiEntry) => {
+    setSelectedKanji(null);
+    setActiveSession({
+      mode: 'review',
+      title: `Тренировка: ${kanji.k}`,
+      kanjiList: [kanji],
+      steps: [{ id: `single-${Date.now()}`, type: 'draw_recall', kanji }],
+    });
+  };
+
+  if (activeSession) {
+    return (
+      <StudySessionScreen
+        session={activeSession}
+        showStrokeCountHint={payload.settings.showStrokeCountHint}
+        sync={sync}
+        onRecordResult={handleRecordTask}
+        onMarkKnown={(k) => handleSetKanjiStatus(k, 'known')}
+        onCompleteSession={handleCompleteSession}
+        onClose={() => setActiveSession(null)}
+        onNextLesson={activeGroup ? () => startLessonForGroup(activeGroup) : undefined}
+      />
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="app-header">
+        <div className="brand">
+          <div className="brand-seal">墨</div>
+          <div>
+            <div className="brand-title">Sumi</div>
+          </div>
+        </div>
+        <div className="row" style={{ gap: 6 }}>
+          {sync.localFileStatus === 'granted' && (
+            <span className="pill success" style={{ fontSize: 11 }}>
+              Файл ✓
+            </span>
+          )}
+          {sync.driveConnected && (
+            <span className="pill learning" style={{ fontSize: 11 }}>
+              Диск ✓
+            </span>
+          )}
+        </div>
+      </header>
+
+      <main className="app-main">
+        {dataError ? (
+          <div className="card" style={{ borderColor: 'var(--danger)' }}>
+            <strong>Ошибка загрузки базы:</strong> {dataError}
+          </div>
+        ) : allKanji.length === 0 ? (
+          <div className="card muted" style={{ textAlign: 'center', padding: 36 }}>
+            Загрузка иероглифов...
+          </div>
+        ) : (
+          <>
+            {tab === 'learn' && !activeGroup && (
+              <HomeScreen
+                allKanji={allKanji}
+                progress={payload.progress}
+                sortMode={payload.settings.sortMode}
+                sync={sync}
+                onChangeSortMode={(mode: SortMode) => handleUpdateSettings({ sortMode: mode })}
+                onOpenGroup={setActiveGroup}
+                onStartQuickLesson={startLessonForGroup}
+                onGrantLocalFile={handleGrantLocalFile}
+              />
+            )}
+
+            {tab === 'learn' && activeGroup && (
+              <GroupDetailScreen
+                group={activeGroup}
+                allKanji={allKanji}
+                progress={payload.progress}
+                onBack={() => setActiveGroup(null)}
+                onStartLesson={() => startLessonForGroup(activeGroup)}
+                onSelectKanji={setSelectedKanji}
+                onQuickToggleKnown={handleSetKanjiStatus}
+              />
+            )}
+
+            {tab === 'review' && (
+              <ReviewSetupScreen
+                allKanji={allKanji}
+                progress={payload.progress}
+                settings={payload.settings}
+                onUpdateSettings={handleUpdateSettings}
+                onStartReview={(pool, title) => {
+                  const session = buildReviewSession(
+                    pool,
+                    allKanji,
+                    payload.progress,
+                    payload.settings,
+                    title
+                  );
+                  setActiveSession(session);
+                }}
+              />
+            )}
+
+            {tab === 'stats' && (
+              <StatsScreen
+                allKanji={allKanji}
+                progress={payload.progress}
+                stats={payload.stats}
+                sortMode={payload.settings.sortMode}
+              />
+            )}
+
+            {tab === 'sync' && (
+              <SettingsSyncScreen
+                payload={payload}
+                sync={sync}
+                onReplacePayload={async (next) => {
+                  await commitPayload(next, true);
+                }}
+                onUpdateSettings={handleUpdateSettings}
+                onUpdateSync={updateSyncPatch}
+                onResetAll={async () => {
+                  const empty = createEmptyBackup();
+                  empty.settings = { ...payload.settings };
+                  await commitPayload(empty, true);
+                }}
+              />
+            )}
+          </>
+        )}
+      </main>
+
+      <nav className="bottom-nav" aria-label="Навигация">
+        <button
+          type="button"
+          className={`nav-btn ${tab === 'learn' ? 'active' : ''}`}
+          onClick={() => setTab('learn')}
+        >
+          <BookOpen size={20} />
+          <span>Учить</span>
+        </button>
+        <button
+          type="button"
+          className={`nav-btn ${tab === 'review' ? 'active' : ''}`}
+          onClick={() => setTab('review')}
+        >
+          <Shuffle size={20} />
+          <span>Повтор</span>
+        </button>
+        <button
+          type="button"
+          className={`nav-btn ${tab === 'stats' ? 'active' : ''}`}
+          onClick={() => setTab('stats')}
+        >
+          <BarChart3 size={20} />
+          <span>Статистика</span>
+        </button>
+        <button
+          type="button"
+          className={`nav-btn ${tab === 'sync' ? 'active' : ''}`}
+          onClick={() => setTab('sync')}
+        >
+          <Cloud size={20} />
+          <span>Бэкап</span>
+        </button>
+      </nav>
+
+      {selectedKanji && (
+        <KanjiDetailModal
+          kanji={selectedKanji}
+          progress={payload.progress[selectedKanji.k]}
+          onClose={() => setSelectedKanji(null)}
+          onSetStatus={handleSetKanjiStatus}
+          onPracticeDraw={startPracticeSingleKanji}
+        />
+      )}
+    </div>
+  );
+}
+
+export default App;

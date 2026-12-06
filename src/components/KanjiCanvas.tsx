@@ -1,0 +1,323 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Check, Eye, EyeOff, RotateCcw, Trash2, Undo2 } from 'lucide-react';
+import type { Point } from '../types/kanji';
+import { verifyKanjiDrawing, type StrokeVerifyResult } from '../lib/strokeMatcher';
+
+interface KanjiCanvasProps {
+  expectedPaths: string[];
+  initialGhost?: boolean;
+  showStrokeCountHint?: boolean;
+  onVerified: (result: StrokeVerifyResult) => void;
+  onContinue?: () => void;
+  continueLabel?: string;
+}
+
+const VIEWBOX = 109;
+
+export function KanjiCanvas({
+  expectedPaths,
+  initialGhost = false,
+  showStrokeCountHint = true,
+  onVerified,
+  onContinue,
+  continueLabel = 'Далее',
+}: KanjiCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const strokesRef = useRef<Point[][]>([]);
+  const currentStrokeRef = useRef<Point[] | null>(null);
+  const activePointerId = useRef<number | null>(null);
+
+  const [strokeCount, setStrokeCount] = useState(0);
+  const [showGhost, setShowGhost] = useState(initialGhost);
+  const [result, setResult] = useState<StrokeVerifyResult | null>(null);
+
+  // Reset when expectedPaths changes (new question)
+  useEffect(() => {
+    strokesRef.current = [];
+    currentStrokeRef.current = null;
+    activePointerId.current = null;
+    setStrokeCount(0);
+    setResult(null);
+    setShowGhost(initialGhost);
+  }, [expectedPaths, initialGhost]);
+
+  const redraw = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const targetW = Math.round(rect.width * dpr);
+    const targetH = Math.round(rect.height * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, rect.width, rect.height);
+
+    const scale = rect.width / VIEWBOX;
+    const styles = getComputedStyle(document.documentElement);
+    const inkColor = styles.getPropertyValue('--ink').trim() || '#1A1A1D';
+    const goodColor = styles.getPropertyValue('--success').trim() || '#2F7A54';
+    const warnColor = styles.getPropertyValue('--warn').trim() || '#B87B22';
+    const badColor = styles.getPropertyValue('--danger').trim() || '#C83E3B';
+
+    const drawStroke = (pts: Point[], color: string) => {
+      if (pts.length === 0) return;
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(5.5, 4.4 * scale);
+
+      if (pts.length === 1) {
+        ctx.beginPath();
+        ctx.arc(pts[0].x * scale, pts[0].y * scale, ctx.lineWidth / 2, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x * scale, pts[0].y * scale);
+      for (let i = 1; i < pts.length - 1; i++) {
+        const mx = ((pts[i].x + pts[i + 1].x) / 2) * scale;
+        const my = ((pts[i].y + pts[i + 1].y) / 2) * scale;
+        ctx.quadraticCurveTo(pts[i].x * scale, pts[i].y * scale, mx, my);
+      }
+      const last = pts[pts.length - 1];
+      ctx.lineTo(last.x * scale, last.y * scale);
+      ctx.stroke();
+    };
+
+    strokesRef.current.forEach((stroke, idx) => {
+      let color = inkColor;
+      if (result) {
+        const detail = result.strokeResults[idx];
+        if (detail?.status === 'good') color = goodColor;
+        else if (detail?.status === 'warn') color = warnColor;
+        else color = badColor;
+      }
+      drawStroke(stroke, color);
+    });
+
+    if (currentStrokeRef.current) {
+      drawStroke(currentStrokeRef.current, inkColor);
+    }
+
+    ctx.restore();
+  }, [result]);
+
+  useEffect(() => {
+    redraw();
+  }, [redraw, strokeCount, result]);
+
+  useEffect(() => {
+    const onResize = () => redraw();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [redraw]);
+
+  const toViewBoxPoint = (e: React.PointerEvent<HTMLCanvasElement>): Point => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * VIEWBOX;
+    const y = ((e.clientY - rect.top) / rect.height) * VIEWBOX;
+    return {
+      x: Math.max(0, Math.min(VIEWBOX, x)),
+      y: Math.max(0, Math.min(VIEWBOX, y)),
+    };
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (result) return;
+    if (activePointerId.current !== null) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    activePointerId.current = e.pointerId;
+    currentStrokeRef.current = [toViewBoxPoint(e)];
+    redraw();
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointerId.current !== e.pointerId || !currentStrokeRef.current) return;
+    const pt = toViewBoxPoint(e);
+    const prev = currentStrokeRef.current[currentStrokeRef.current.length - 1];
+    if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 0.7) {
+      currentStrokeRef.current.push(pt);
+      redraw();
+    }
+  };
+
+  const finishPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointerId.current !== e.pointerId) return;
+    activePointerId.current = null;
+    if (currentStrokeRef.current && currentStrokeRef.current.length > 0) {
+      strokesRef.current = [...strokesRef.current, currentStrokeRef.current];
+      currentStrokeRef.current = null;
+      setStrokeCount(strokesRef.current.length);
+    }
+    redraw();
+  };
+
+  const handleUndo = () => {
+    if (result || strokesRef.current.length === 0) return;
+    strokesRef.current = strokesRef.current.slice(0, -1);
+    setStrokeCount(strokesRef.current.length);
+  };
+
+  const handleClear = () => {
+    strokesRef.current = [];
+    currentStrokeRef.current = null;
+    setStrokeCount(0);
+    setResult(null);
+  };
+
+  const handleCheck = () => {
+    const res = verifyKanjiDrawing(strokesRef.current, expectedPaths);
+    setResult(res);
+    onVerified(res);
+  };
+
+  const showReference = showGhost || result !== null;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {/* Stroke counter & hint bar */}
+      <div className="row-between" style={{ padding: '0 4px' }}>
+        <span className="pill">
+          Черт: {strokeCount}
+          {showStrokeCountHint ? ` / ${expectedPaths.length}` : ''}
+        </span>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => setShowGhost((g) => !g)}
+        >
+          {showGhost ? <EyeOff size={15} /> : <Eye size={15} />}
+          <span>{showGhost ? 'Скрыть контур' : 'Подсказка'}</span>
+        </button>
+      </div>
+
+      {/* Drawing box */}
+      <div className="canvas-frame">
+        <svg className="canvas-grid-svg" viewBox="0 0 109 109">
+          <line
+            x1="54.5"
+            y1="0"
+            x2="54.5"
+            y2="109"
+            stroke="var(--border)"
+            strokeWidth="0.7"
+            strokeDasharray="3 3"
+          />
+          <line
+            x1="0"
+            y1="54.5"
+            x2="109"
+            y2="54.5"
+            stroke="var(--border)"
+            strokeWidth="0.7"
+            strokeDasharray="3 3"
+          />
+          {showReference &&
+            expectedPaths.map((d, idx) => (
+              <path
+                key={idx}
+                d={d}
+                fill="none"
+                stroke="var(--ink-tertiary)"
+                strokeOpacity={result ? 0.32 : 0.22}
+                strokeWidth="4.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ))}
+        </svg>
+
+        <canvas
+          ref={canvasRef}
+          className="canvas-el"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={finishPointer}
+          onPointerCancel={finishPointer}
+        />
+      </div>
+
+      {/* Verification feedback */}
+      {result && (
+        <div
+          className="card"
+          style={{
+            padding: '10px 12px',
+            borderColor: result.passed ? 'var(--success)' : 'var(--danger)',
+            background: result.passed ? 'var(--success-soft)' : 'var(--danger-soft)',
+          }}
+        >
+          <div className="row-between">
+            <strong style={{ fontSize: 13.5, color: result.passed ? 'var(--success)' : 'var(--danger)' }}>
+              {result.feedback}
+            </strong>
+            <span className={`pill ${result.passed ? 'success' : 'danger'}`}>
+              {result.drawnCount}/{result.expectedCount} черт
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Action buttons */}
+      {!result ? (
+        <div className="row" style={{ gap: 8 }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleUndo}
+            disabled={strokeCount === 0}
+            aria-label="Отменить черту"
+          >
+            <Undo2 size={17} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleClear}
+            disabled={strokeCount === 0}
+            aria-label="Очистить"
+          >
+            <Trash2 size={17} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ flex: 1 }}
+            onClick={handleCheck}
+            disabled={strokeCount === 0}
+          >
+            <Check size={17} />
+            <span>Проверить</span>
+          </button>
+        </div>
+      ) : (
+        <div className="row" style={{ gap: 8 }}>
+          <button type="button" className="btn btn-secondary" onClick={handleClear}>
+            <RotateCcw size={16} />
+            <span>Ещё раз</span>
+          </button>
+          {onContinue && (
+            <button
+              type="button"
+              className={`btn ${result.passed ? 'btn-success' : 'btn-primary'}`}
+              style={{ flex: 1 }}
+              onClick={onContinue}
+            >
+              <span>{continueLabel}</span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

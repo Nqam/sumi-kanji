@@ -1,0 +1,163 @@
+import { useEffect, useState } from 'react';
+import { Play, RotateCcw, SkipForward } from 'lucide-react';
+
+interface StrokePlayerProps {
+  paths: string[];
+  size?: number;
+  autoPlay?: boolean;
+  showNumbers?: boolean;
+}
+
+function getPathStartPoint(d: string): { x: number; y: number } | null {
+  const m = d.match(/^[Mm]\s*([-+]?\d*\.?\d+)[\s,]*([-+]?\d*\.?\d+)/);
+  if (!m) return null;
+  return { x: parseFloat(m[1]), y: parseFloat(m[2]) };
+}
+
+export function StrokePlayer({
+  paths,
+  size = 156,
+  autoPlay = true,
+  showNumbers = true,
+}: StrokePlayerProps) {
+  const [visibleCount, setVisibleCount] = useState<number>(autoPlay ? 0 : paths.length);
+  const [playing, setPlaying] = useState<boolean>(autoPlay);
+
+  useEffect(() => {
+    setVisibleCount(autoPlay ? 0 : paths.length);
+    setPlaying(autoPlay);
+  }, [paths, autoPlay]);
+
+  useEffect(() => {
+    if (!playing || paths.length === 0) return;
+    if (visibleCount >= paths.length) {
+      setPlaying(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setVisibleCount((c) => c + 1);
+    }, 460);
+    return () => window.clearTimeout(timer);
+  }, [playing, visibleCount, paths.length]);
+
+  const handleReplay = () => {
+    setVisibleCount(0);
+    setPlaying(true);
+  };
+
+  const handleStep = () => {
+    setPlaying(false);
+    setVisibleCount((c) => (c >= paths.length ? 1 : c + 1));
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+      <div
+        style={{
+          width: size,
+          height: size,
+          borderRadius: 16,
+          background: 'var(--surface-muted)',
+          border: '1px solid var(--border)',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        <svg viewBox="0 0 109 109" width="100%" height="100%">
+          {/* Subtle 4-quadrant guide */}
+          <line
+            x1="54.5"
+            y1="0"
+            x2="54.5"
+            y2="109"
+            stroke="var(--border)"
+            strokeWidth="0.8"
+            strokeDasharray="3 3"
+          />
+          <line
+            x1="0"
+            y1="54.5"
+            x2="109"
+            y2="54.5"
+            stroke="var(--border)"
+            strokeWidth="0.8"
+            strokeDasharray="3 3"
+          />
+
+          {/* Ghost base */}
+          {paths.map((d, i) => (
+            <path
+              key={`bg-${i}`}
+              d={d}
+              fill="none"
+              stroke="var(--border)"
+              strokeWidth="4.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ))}
+
+          {/* Animated active strokes */}
+          {paths.slice(0, visibleCount).map((d, i) => {
+            const isLatest = i === visibleCount - 1 && playing;
+            return (
+              <path
+                key={`fg-${i}`}
+                d={d}
+                fill="none"
+                stroke={isLatest ? 'var(--accent)' : 'var(--ink)'}
+                strokeWidth="4.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                pathLength={100}
+                strokeDasharray="100"
+                style={{
+                  animation: 'sumiStrokeDraw 0.42s ease-out forwards',
+                }}
+              />
+            );
+          })}
+
+          {/* Stroke numbers */}
+          {showNumbers &&
+            paths.map((d, i) => {
+              const pt = getPathStartPoint(d);
+              if (!pt) return null;
+              return (
+                <text
+                  key={`num-${i}`}
+                  x={Math.max(6, Math.min(101, pt.x - 2))}
+                  y={Math.max(9, Math.min(104, pt.y - 2))}
+                  fontSize="6.5"
+                  fontWeight="700"
+                  fill={i < visibleCount ? 'var(--accent)' : 'var(--ink-tertiary)'}
+                >
+                  {i + 1}
+                </text>
+              );
+            })}
+        </svg>
+      </div>
+
+      <div className="row" style={{ gap: 6 }}>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={handleReplay}>
+          {playing ? <RotateCcw size={14} /> : <Play size={14} />}
+          <span>{playing ? 'Заново' : 'Показать'}</span>
+        </button>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={handleStep}>
+          <SkipForward size={14} />
+          <span>
+            {visibleCount}/{paths.length}
+          </span>
+        </button>
+      </div>
+
+      <style>{`
+        @keyframes sumiStrokeDraw {
+          from { stroke-dashoffset: 100; }
+          to { stroke-dashoffset: 0; }
+        }
+      `}</style>
+    </div>
+  );
+}

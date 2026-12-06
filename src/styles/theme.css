@@ -1,0 +1,54 @@
+:root {
+  --bg: #FAF8F5;
+  --surface: #FFFFFF;
+  --surface-muted: #F2EFE9;
+  --surface-hover: #EAE5DC;
+  --ink: #1A1A1D;
+  --ink-secondary: #6B6862;
+  --ink-tertiary: #9B968E;
+  --border: #E6E2DA;
+  --accent: #C83E3B;
+  --accent-soft: rgba(200, 62, 59, 0.11);
+  --success: #2F7A54;
+  --success-soft: rgba(47, 122, 84, 0.12);
+  --learning: #385A9E;
+  --learning-soft: rgba(56, 90, 158, 0.12);
+  --known: #5B7A66;
+  --known-soft: rgba(91, 122, 102, 0.14);
+  --warn: #B87B22;
+  --warn-soft: rgba(184, 123, 34, 0.13);
+  --danger: #C83E3B;
+  --danger-soft: rgba(200, 62, 59, 0.12);
+  --shadow-sm: 0 1px 3px rgba(26, 26, 29, 0.05);
+  --shadow-md: 0 8px 24px rgba(26, 26, 29, 0.08);
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-jp: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Yu Gothic', sans-serif;
+}
+
+[data-theme='dark'] {
+  --bg: #131316;
+  --surface: #1C1C21;
+  --surface-muted: #25252C;
+  --surface-hover: #2E2E37;
+  --ink: #F2EFE9;
+  --ink-secondary: #A19D95;
+  --ink-tertiary: #6E6A63;
+  --border: #2C2C34;
+  --accent: #E05652;
+  --accent-soft: rgba(224, 86, 82, 0.16);
+  --success: #4BA877;
+  --success-soft: rgba(75, 168, 119, 0.16);
+  --learning: #6D8FE0;
+  --learning-soft: rgba(109, 143, 224, 0.16);
+  --known: #78A387;
+  --known-soft: rgba(120, 163, 135, 0.18);
+  --warn: #DFA042;
+  --warn-soft: rgba(223, 160, 66, 0.16);
+  --danger: #E05652;
+  --danger-soft: rgba(224, 86, 82, 0.16);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.4);
+}

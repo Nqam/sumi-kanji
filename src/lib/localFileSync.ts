@@ -1,0 +1,162 @@
+import type { BackupPayload } from '../types/kanji';
+import { loadFileHandle, normalizeBackupPayload, saveFileHandle } from './storage';
+
+export type LocalHandlePermission = 'granted' | 'prompt' | 'denied' | 'none' | 'unsupported';
+
+interface FilePickerWindow extends Window {
+  showSaveFilePicker?: (options?: {
+    suggestedName?: string;
+    types?: Array<{ description: string; accept: Record<string, string[]> }>;
+  }) => Promise<FileSystemFileHandle>;
+  showOpenFilePicker?: (options?: {
+    multiple?: boolean;
+    types?: Array<{ description: string; accept: Record<string, string[]> }>;
+  }) => Promise<FileSystemFileHandle[]>;
+}
+
+interface HandleWithPermissions extends FileSystemFileHandle {
+  queryPermission?: (descriptor: { mode: 'read' | 'readwrite' }) => Promise<PermissionState>;
+  requestPermission?: (descriptor: { mode: 'read' | 'readwrite' }) => Promise<PermissionState>;
+}
+
+export function supportsFileSystemAccess(): boolean {
+  const w = window as FilePickerWindow;
+  return typeof w.showSaveFilePicker === 'function' && typeof w.showOpenFilePicker === 'function';
+}
+
+export async function checkSavedHandle(): Promise<{
+  status: LocalHandlePermission;
+  fileName: string;
+}> {
+  if (!supportsFileSystemAccess()) {
+    return { status: 'unsupported', fileName: '' };
+  }
+  const handle = await loadFileHandle();
+  if (!handle) {
+    return { status: 'none', fileName: '' };
+  }
+  try {
+    const permHandle = handle as HandleWithPermissions;
+    const perm = permHandle.queryPermission
+      ? await permHandle.queryPermission({ mode: 'readwrite' })
+      : 'granted';
+    return {
+      status: perm === 'granted' ? 'granted' : perm === 'prompt' ? 'prompt' : 'denied',
+      fileName: handle.name,
+    };
+  } catch {
+    return { status: 'denied', fileName: handle.name };
+  }
+}
+
+export async function requestHandlePermission(): Promise<boolean> {
+  const handle = (await loadFileHandle()) as HandleWithPermissions | null;
+  if (!handle) return false;
+  if (!handle.requestPermission) return true;
+  const res = await handle.requestPermission({ mode: 'readwrite' });
+  return res === 'granted';
+}
+
+export async function readLocalFile(): Promise<{
+  payload: BackupPayload | null;
+  fileName: string;
+} | null> {
+  const handle = (await loadFileHandle()) as HandleWithPermissions | null;
+  if (!handle) return null;
+  const perm = handle.queryPermission
+    ? await handle.queryPermission({ mode: 'readwrite' })
+    : 'granted';
+  if (perm !== 'granted') return null;
+
+  const file = await handle.getFile();
+  const text = await file.text();
+  if (!text.trim()) {
+    return { payload: null, fileName: handle.name };
+  }
+  const parsed = normalizeBackupPayload(JSON.parse(text));
+  return { payload: parsed, fileName: handle.name };
+}
+
+export async function writeLocalFile(payload: BackupPayload): Promise<string | null> {
+  const handle = (await loadFileHandle()) as HandleWithPermissions | null;
+  if (!handle) return null;
+  const perm = handle.queryPermission
+    ? await handle.queryPermission({ mode: 'readwrite' })
+    : 'granted';
+  if (perm !== 'granted') return null;
+
+  const writable = await handle.createWritable();
+  await writable.write(JSON.stringify(payload, null, 2));
+  await writable.close();
+  return handle.name;
+}
+
+export async function chooseNewLocalFile(payload: BackupPayload): Promise<string> {
+  const w = window as FilePickerWindow;
+  if (!w.showSaveFilePicker) {
+    throw new Error('Браузер не поддерживает прямой выбор файла. Используйте экспорт JSON.');
+  }
+  const handle = await w.showSaveFilePicker({
+    suggestedName: 'sumi-kanji-backup.json',
+    types: [
+      {
+        description: 'Sumi Kanji Backup (JSON)',
+        accept: { 'application/json': ['.json'] },
+      },
+    ],
+  });
+  await saveFileHandle(handle);
+  const writable = await handle.createWritable();
+  await writable.write(JSON.stringify(payload, null, 2));
+  await writable.close();
+  return handle.name;
+}
+
+export async function openExistingLocalFile(): Promise<{
+  payload: BackupPayload | null;
+  fileName: string;
+}> {
+  const w = window as FilePickerWindow;
+  if (!w.showOpenFilePicker) {
+    throw new Error('Браузер не поддерживает прямой выбор файла. Используйте импорт JSON.');
+  }
+  const [handle] = await w.showOpenFilePicker({
+    multiple: false,
+    types: [
+      {
+        description: 'Sumi Kanji Backup (JSON)',
+        accept: { 'application/json': ['.json'] },
+      },
+    ],
+  });
+  await saveFileHandle(handle);
+  const file = await handle.getFile();
+  const text = await file.text();
+  const parsed = text.trim() ? normalizeBackupPayload(JSON.parse(text)) : null;
+  return { payload: parsed, fileName: handle.name };
+}
+
+export async function clearSavedLocalFile(): Promise<void> {
+  await saveFileHandle(null);
+}
+
+export function exportBackupDownload(payload: BackupPayload, fileName = 'sumi-kanji-backup.json'): void {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function importBackupFromFile(file: File): Promise<BackupPayload> {
+  const text = await file.text();
+  const parsed = normalizeBackupPayload(JSON.parse(text));
+  if (!parsed) {
+    throw new Error('Неверный формат файла резервной копии Sumi.');
+  }
+  return parsed;
+}

@@ -1,0 +1,133 @@
+export interface KanjiEntry {
+  /** Kanji character */
+  k: string;
+  /** School grade (1-6, or 8 for secondary school / remaining Joyo) */
+  g: number;
+  /** JLPT level (5, 4, 3, 2, 1, or null if outside JLPT) */
+  j: number | null;
+  /** Stroke count (synced with KanjiVG) */
+  s: number;
+  /** Frequency rank (lower = more common, or null) */
+  f: number | null;
+  /** Russian meanings */
+  ru: string[];
+  /** English meanings */
+  en: string[];
+  /** On'yomi readings */
+  on: string[];
+  /** Kun'yomi readings */
+  kun: string[];
+}
+
+export type SortMode = 'grade' | 'jlpt';
+
+export type KanjiStatus = 'new' | 'learning' | 'mastered' | 'known';
+
+export interface KanjiProgress {
+  status: KanjiStatus;
+  drawAttempts: number;
+  drawSuccess: number;
+  drawBestScore: number;
+  quizAttempts: number;
+  quizSuccess: number;
+  streak: number;
+  lastReviewed: number;
+  updatedAt: number;
+}
+
+export interface DailyStat {
+  tasks: number;
+  correct: number;
+  lessons: number;
+}
+
+export interface GlobalStats {
+  totalLessons: number;
+  totalTasks: number;
+  totalCorrect: number;
+  drawAttempts: number;
+  drawSuccess: number;
+  quizAttempts: number;
+  quizSuccess: number;
+  daily: Record<string, DailyStat>;
+  currentStreak: number;
+  bestStreak: number;
+  lastStudyDate: string | null;
+}
+
+export interface UserSettings {
+  sortMode: SortMode;
+  lessonSize: number;
+  theme: 'light' | 'dark' | 'auto';
+  showGhostInPractice: boolean;
+  showStrokeCountHint: boolean;
+  reviewIncludeKnown: boolean;
+  reviewIncludeLearned: boolean;
+  reviewIncludeNew: boolean;
+  reviewExerciseMode: 'alternate' | 'draw' | 'choice';
+  reviewCount: number;
+  googleClientId: string;
+  driveFolderId: string;
+  driveFolderName: string;
+  driveFileId: string;
+  driveFileName: string;
+  localFileName: string;
+}
+
+export interface BackupPayload {
+  version: 1;
+  app: 'sumi-kanji';
+  updatedAt: number;
+  settings: UserSettings;
+  stats: GlobalStats;
+  progress: Record<string, KanjiProgress>;
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export const DEFAULT_SETTINGS: UserSettings = {
+  sortMode: 'grade',
+  lessonSize: 5,
+  theme: 'auto',
+  showGhostInPractice: false,
+  showStrokeCountHint: true,
+  reviewIncludeKnown: true,
+  reviewIncludeLearned: true,
+  reviewIncludeNew: false,
+  reviewExerciseMode: 'alternate',
+  reviewCount: 10,
+  googleClientId: '',
+  driveFolderId: 'root',
+  driveFolderName: 'Мой диск',
+  driveFileId: '',
+  driveFileName: 'sumi-kanji-backup.json',
+  localFileName: '',
+};
+
+export const DEFAULT_STATS: GlobalStats = {
+  totalLessons: 0,
+  totalTasks: 0,
+  totalCorrect: 0,
+  drawAttempts: 0,
+  drawSuccess: 0,
+  quizAttempts: 0,
+  quizSuccess: 0,
+  daily: {},
+  currentStreak: 0,
+  bestStreak: 0,
+  lastStudyDate: null,
+};
+
+export function createEmptyBackup(now = Date.now()): BackupPayload {
+  return {
+    version: 1,
+    app: 'sumi-kanji',
+    updatedAt: now,
+    settings: { ...DEFAULT_SETTINGS },
+    stats: { ...DEFAULT_STATS, daily: {} },
+    progress: {},
+  };
+}

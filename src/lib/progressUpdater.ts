@@ -1,0 +1,156 @@
+import type { BackupPayload, KanjiProgress, KanjiStatus } from '../types/kanji';
+
+export function getLocalDateKey(ts = Date.now()): string {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function getPreviousDateKey(dateKey: string): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() - 1);
+  return getLocalDateKey(dt.getTime());
+}
+
+export function getOrCreateKanjiProgress(
+  progress: Record<string, KanjiProgress>,
+  kanji: string
+): KanjiProgress {
+  return (
+    progress[kanji] || {
+      status: 'new',
+      drawAttempts: 0,
+      drawSuccess: 0,
+      drawBestScore: 0,
+      quizAttempts: 0,
+      quizSuccess: 0,
+      streak: 0,
+      lastReviewed: 0,
+      updatedAt: 0,
+    }
+  );
+}
+
+export function setKanjiStatus(
+  payload: BackupPayload,
+  kanji: string,
+  status: KanjiStatus
+): BackupPayload {
+  const now = Date.now();
+  const prev = getOrCreateKanjiProgress(payload.progress, kanji);
+  const next: KanjiProgress = {
+    ...prev,
+    status,
+    lastReviewed: status === 'new' ? 0 : now,
+    updatedAt: now,
+  };
+  return {
+    ...payload,
+    updatedAt: now,
+    progress: {
+      ...payload.progress,
+      [kanji]: next,
+    },
+  };
+}
+
+export function recordTaskOutcome(
+  payload: BackupPayload,
+  kanji: string,
+  kind: 'draw' | 'quiz',
+  passed: boolean,
+  drawScore = 0
+): BackupPayload {
+  const now = Date.now();
+  const today = getLocalDateKey(now);
+  const prev = getOrCreateKanjiProgress(payload.progress, kanji);
+
+  const nextStreak = passed ? prev.streak + 1 : 0;
+  let nextStatus: KanjiStatus = prev.status;
+  if (prev.status !== 'known') {
+    const totalSuccess = prev.drawSuccess + prev.quizSuccess + (passed ? 1 : 0);
+    if (nextStreak >= 3 && totalSuccess >= 3) {
+      nextStatus = 'mastered';
+    } else if (prev.status === 'new') {
+      nextStatus = 'learning';
+    }
+  }
+
+  const nextKanjiProg: KanjiProgress = {
+    status: nextStatus,
+    drawAttempts: prev.drawAttempts + (kind === 'draw' ? 1 : 0),
+    drawSuccess: prev.drawSuccess + (kind === 'draw' && passed ? 1 : 0),
+    drawBestScore:
+      kind === 'draw' ? Math.max(prev.drawBestScore, drawScore) : prev.drawBestScore,
+    quizAttempts: prev.quizAttempts + (kind === 'quiz' ? 1 : 0),
+    quizSuccess: prev.quizSuccess + (kind === 'quiz' && passed ? 1 : 0),
+    streak: nextStreak,
+    lastReviewed: now,
+    updatedAt: now,
+  };
+
+  const prevDay = payload.stats.daily[today] || { tasks: 0, correct: 0, lessons: 0 };
+  const nextDaily = {
+    ...payload.stats.daily,
+    [today]: {
+      tasks: prevDay.tasks + 1,
+      correct: prevDay.correct + (passed ? 1 : 0),
+      lessons: prevDay.lessons,
+    },
+  };
+
+  let currentStreak = payload.stats.currentStreak;
+  if (payload.stats.lastStudyDate === today) {
+    currentStreak = Math.max(1, currentStreak);
+  } else if (payload.stats.lastStudyDate === getPreviousDateKey(today)) {
+    currentStreak = currentStreak + 1;
+  } else {
+    currentStreak = 1;
+  }
+
+  return {
+    ...payload,
+    updatedAt: now,
+    stats: {
+      ...payload.stats,
+      totalTasks: payload.stats.totalTasks + 1,
+      totalCorrect: payload.stats.totalCorrect + (passed ? 1 : 0),
+      drawAttempts: payload.stats.drawAttempts + (kind === 'draw' ? 1 : 0),
+      drawSuccess: payload.stats.drawSuccess + (kind === 'draw' && passed ? 1 : 0),
+      quizAttempts: payload.stats.quizAttempts + (kind === 'quiz' ? 1 : 0),
+      quizSuccess: payload.stats.quizSuccess + (kind === 'quiz' && passed ? 1 : 0),
+      daily: nextDaily,
+      currentStreak,
+      bestStreak: Math.max(payload.stats.bestStreak, currentStreak),
+      lastStudyDate: today,
+    },
+    progress: {
+      ...payload.progress,
+      [kanji]: nextKanjiProg,
+    },
+  };
+}
+
+export function recordLessonCompleted(payload: BackupPayload): BackupPayload {
+  const now = Date.now();
+  const today = getLocalDateKey(now);
+  const prevDay = payload.stats.daily[today] || { tasks: 0, correct: 0, lessons: 0 };
+  return {
+    ...payload,
+    updatedAt: now,
+    stats: {
+      ...payload.stats,
+      totalLessons: payload.stats.totalLessons + 1,
+      daily: {
+        ...payload.stats.daily,
+        [today]: {
+          ...prevDay,
+          lessons: prevDay.lessons + 1,
+        },
+      },
+    },
+  };
+}

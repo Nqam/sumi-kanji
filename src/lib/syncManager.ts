@@ -1,0 +1,268 @@
+import type { BackupPayload, DailyStat, KanjiProgress } from '../types/kanji';
+import {
+  getCachedDriveToken,
+  isDrivePreviouslyConnected,
+  readDriveBackup,
+  requestDriveToken,
+  writeDriveBackup,
+} from './googleDriveSync';
+import {
+  checkSavedHandle,
+  readLocalFile,
+  writeLocalFile,
+  type LocalHandlePermission,
+} from './localFileSync';
+import { loadLocalState, saveLocalState } from './storage';
+
+export interface SyncStatusState {
+  localFileStatus: LocalHandlePermission;
+  localFileName: string;
+  localLastSynced: number | null;
+  driveConnected: boolean;
+  driveFileName: string;
+  driveLastSynced: number | null;
+  drivePending: boolean;
+  lastError: string | null;
+}
+
+const PENDING_DRIVE_KEY = 'sumi-gdrive-pending';
+
+/**
+ * Pure merge of two BackupPayloads where `primary` (e.g. Local File) has priority over `secondary` (e.g. Google Drive).
+ * - If `primary` has no progress yet and `secondary` does, `secondary` restores progress.
+ * - If both have progress, each kanji keeps the newer `updatedAt` (with `primary` winning ties).
+ * - Daily stats are merged by max per day and totals are recomputed cleanly.
+ */
+export function mergeBackups(primary: BackupPayload, secondary: BackupPayload): BackupPayload {
+  const primaryCount = Object.keys(primary.progress).length;
+  const secondaryCount = Object.keys(secondary.progress).length;
+
+  if (primaryCount === 0 && secondaryCount > 0 && secondary.stats.totalTasks >= primary.stats.totalTasks) {
+    return {
+      ...secondary,
+      settings: {
+        ...secondary.settings,
+        ...primary.settings,
+        googleClientId: primary.settings.googleClientId || secondary.settings.googleClientId,
+        localFileName: primary.settings.localFileName || secondary.settings.localFileName,
+      },
+      updatedAt: Math.max(primary.updatedAt, secondary.updatedAt),
+    };
+  }
+
+  const mergedProgress: Record<string, KanjiProgress> = { ...secondary.progress };
+  for (const [k, pProg] of Object.entries(primary.progress)) {
+    const sProg = mergedProgress[k];
+    if (!sProg || pProg.updatedAt >= sProg.updatedAt) {
+      mergedProgress[k] = pProg;
+    }
+  }
+
+  const mergedDaily: Record<string, DailyStat> = { ...secondary.stats.daily };
+  for (const [date, dStat] of Object.entries(primary.stats.daily)) {
+    const sStat = mergedDaily[date];
+    if (!sStat) {
+      mergedDaily[date] = { ...dStat };
+    } else {
+      mergedDaily[date] = {
+        tasks: Math.max(dStat.tasks, sStat.tasks),
+        correct: Math.max(dStat.correct, sStat.correct),
+        lessons: Math.max(dStat.lessons, sStat.lessons),
+      };
+    }
+  }
+
+  let totalTasks = 0;
+  let totalCorrect = 0;
+  let totalLessons = 0;
+  for (const d of Object.values(mergedDaily)) {
+    totalTasks += d.tasks;
+    totalCorrect += d.correct;
+    totalLessons += d.lessons;
+  }
+
+  const newerIsPrimary = primary.updatedAt >= secondary.updatedAt;
+  const baseStats = newerIsPrimary ? primary.stats : secondary.stats;
+
+  return {
+    version: 1,
+    app: 'sumi-kanji',
+    updatedAt: Math.max(primary.updatedAt, secondary.updatedAt),
+    settings: {
+      ...(newerIsPrimary ? secondary.settings : primary.settings),
+      ...(newerIsPrimary ? primary.settings : secondary.settings),
+      localFileName: primary.settings.localFileName || secondary.settings.localFileName,
+    },
+    stats: {
+      ...baseStats,
+      totalTasks: Math.max(baseStats.totalTasks, totalTasks),
+      totalCorrect: Math.max(baseStats.totalCorrect, totalCorrect),
+      totalLessons: Math.max(baseStats.totalLessons, totalLessons),
+      daily: mergedDaily,
+      bestStreak: Math.max(primary.stats.bestStreak, secondary.stats.bestStreak),
+    },
+    progress: mergedProgress,
+  };
+}
+
+let driveDebounceTimer: number | null = null;
+
+export async function initializeSync(): Promise<{
+  payload: BackupPayload;
+  sync: SyncStatusState;
+}> {
+  let payload = await loadLocalState();
+  const handleCheck = await checkSavedHandle();
+
+  const sync: SyncStatusState = {
+    localFileStatus: handleCheck.status,
+    localFileName: handleCheck.fileName || payload.settings.localFileName,
+    localLastSynced: null,
+    driveConnected: Boolean(getCachedDriveToken()),
+    driveFileName: payload.settings.driveFileName,
+    driveLastSynced: null,
+    drivePending: localStorage.getItem(PENDING_DRIVE_KEY) === '1',
+    lastError: null,
+  };
+
+  // 1. Priority #1: Local File
+  if (handleCheck.status === 'granted') {
+    try {
+      const fileRes = await readLocalFile();
+      if (fileRes?.payload) {
+        payload = mergeBackups(fileRes.payload, payload);
+        await saveLocalState(payload);
+        sync.localLastSynced = Date.now();
+      } else if (fileRes && !fileRes.payload) {
+        // File exists but is empty -> write current local state
+        await writeLocalFile(payload);
+        sync.localLastSynced = Date.now();
+      }
+    } catch (err) {
+      sync.lastError = err instanceof Error ? err.message : 'Ошибка чтения локального файла';
+    }
+  }
+
+  // 2. Priority #2: Google Drive (if previously connected & online)
+  if (
+    navigator.onLine &&
+    payload.settings.googleClientId &&
+    (sync.driveConnected || isDrivePreviouslyConnected())
+  ) {
+    try {
+      const token = await requestDriveToken(payload.settings.googleClientId, true);
+      sync.driveConnected = true;
+      if (payload.settings.driveFileId) {
+        const drivePayload = await readDriveBackup(token, payload.settings.driveFileId);
+        if (drivePayload) {
+          payload = mergeBackups(payload, drivePayload);
+          await saveLocalState(payload);
+          if (handleCheck.status === 'granted') {
+            await writeLocalFile(payload);
+          }
+        }
+      }
+      if (sync.drivePending || !payload.settings.driveFileId) {
+        const ref = await writeDriveBackup(
+          token,
+          {
+            fileId: payload.settings.driveFileId,
+            folderId: payload.settings.driveFolderId,
+            fileName: payload.settings.driveFileName,
+          },
+          payload
+        );
+        payload.settings.driveFileId = ref.id;
+        payload.settings.driveFileName = ref.name;
+        await saveLocalState(payload);
+        localStorage.removeItem(PENDING_DRIVE_KEY);
+        sync.drivePending = false;
+      }
+      sync.driveLastSynced = Date.now();
+    } catch {
+      // Silent auth may fail if session expired; user can reconnect in Sync tab
+    }
+  }
+
+  return { payload, sync };
+}
+
+export async function persistProgressChange(
+  payload: BackupPayload,
+  immediate: boolean,
+  onSyncUpdate?: (patch: Partial<SyncStatusState>) => void
+): Promise<BackupPayload> {
+  const stamped: BackupPayload = {
+    ...payload,
+    updatedAt: Date.now(),
+  };
+
+  // Always save to IndexedDB + localStorage first
+  await saveLocalState(stamped);
+
+  // Priority #1: Local file
+  try {
+    const writtenName = await writeLocalFile(stamped);
+    if (writtenName) {
+      onSyncUpdate?.({ localLastSynced: Date.now(), localFileStatus: 'granted', lastError: null });
+    }
+  } catch (err) {
+    onSyncUpdate?.({
+      lastError: err instanceof Error ? err.message : 'Ошибка записи в локальный файл',
+    });
+  }
+
+  // Priority #2: Google Drive
+  const token = getCachedDriveToken();
+  if (token) {
+    const pushDrive = async () => {
+      if (!navigator.onLine) {
+        localStorage.setItem(PENDING_DRIVE_KEY, '1');
+        onSyncUpdate?.({ drivePending: true });
+        return;
+      }
+      try {
+        const ref = await writeDriveBackup(
+          token,
+          {
+            fileId: stamped.settings.driveFileId,
+            folderId: stamped.settings.driveFolderId,
+            fileName: stamped.settings.driveFileName,
+          },
+          stamped
+        );
+        if (!stamped.settings.driveFileId) {
+          stamped.settings.driveFileId = ref.id;
+          await saveLocalState(stamped);
+        }
+        localStorage.removeItem(PENDING_DRIVE_KEY);
+        onSyncUpdate?.({
+          driveLastSynced: Date.now(),
+          drivePending: false,
+          driveConnected: true,
+        });
+      } catch {
+        localStorage.setItem(PENDING_DRIVE_KEY, '1');
+        onSyncUpdate?.({ drivePending: true });
+      }
+    };
+
+    if (driveDebounceTimer !== null) {
+      window.clearTimeout(driveDebounceTimer);
+      driveDebounceTimer = null;
+    }
+
+    if (immediate) {
+      await pushDrive();
+    } else {
+      driveDebounceTimer = window.setTimeout(() => {
+        void pushDrive();
+      }, 1500);
+    }
+  } else if (isDrivePreviouslyConnected()) {
+    localStorage.setItem(PENDING_DRIVE_KEY, '1');
+    onSyncUpdate?.({ drivePending: true });
+  }
+
+  return stamped;
+}

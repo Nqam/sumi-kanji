@@ -1,0 +1,201 @@
+import { Award, CheckCircle2, Flame, PenTool, Target } from 'lucide-react';
+import type { GlobalStats, KanjiEntry, KanjiProgress, SortMode } from '../types/kanji';
+import { computeGroupProgress, getGroupsForMode } from '../lib/groups';
+import { getLocalDateKey } from '../lib/progressUpdater';
+
+interface StatsScreenProps {
+  allKanji: KanjiEntry[];
+  progress: Record<string, KanjiProgress>;
+  stats: GlobalStats;
+  sortMode: SortMode;
+}
+
+export function StatsScreen({ allKanji, progress, stats, sortMode }: StatsScreenProps) {
+  const overall = computeGroupProgress(allKanji, progress);
+  const groups = getGroupsForMode(sortMode);
+
+  const totalAcc =
+    stats.totalTasks > 0 ? Math.round((stats.totalCorrect / stats.totalTasks) * 100) : 0;
+  const drawAcc =
+    stats.drawAttempts > 0 ? Math.round((stats.drawSuccess / stats.drawAttempts) * 100) : 0;
+  const quizAcc =
+    stats.quizAttempts > 0 ? Math.round((stats.quizSuccess / stats.quizAttempts) * 100) : 0;
+
+  // Last 14 days activity
+  const days: Array<{ key: string; label: string; tasks: number }> = [];
+  for (let offset = 13; offset >= 0; offset--) {
+    const d = new Date();
+    d.setDate(d.getDate() - offset);
+    const key = getLocalDateKey(d.getTime());
+    const entry = stats.daily[key];
+    days.push({
+      key,
+      label: String(d.getDate()),
+      tasks: entry?.tasks || 0,
+    });
+  }
+  const maxDayTasks = Math.max(1, ...days.map((d) => d.tasks));
+
+  return (
+    <>
+      {/* Overall Breakdown */}
+      <div className="card">
+        <div className="row-between" style={{ marginBottom: 10 }}>
+          <div>
+            <div className="small muted">Освоено иероглифов</div>
+            <div style={{ fontSize: 24, fontWeight: 700 }}>
+              {overall.completed} <span className="muted" style={{ fontSize: 14 }}>/ {overall.total}</span>
+            </div>
+          </div>
+          <span className="pill success" style={{ fontSize: 14 }}>
+            {overall.percent}%
+          </span>
+        </div>
+
+        <div className="progress-track" style={{ height: 9, marginBottom: 12 }}>
+          <div className="progress-fill success" style={{ width: `${overall.percent}%` }} />
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, textAlign: 'center' }}>
+          <div className="card" style={{ padding: 8, background: 'var(--success-soft)', border: 'none' }}>
+            <div style={{ fontWeight: 700, color: 'var(--success)' }}>{overall.mastered}</div>
+            <div style={{ fontSize: 11 }} className="muted">Изучено</div>
+          </div>
+          <div className="card" style={{ padding: 8, background: 'var(--known-soft)', border: 'none' }}>
+            <div style={{ fontWeight: 700, color: 'var(--known)' }}>{overall.known}</div>
+            <div style={{ fontSize: 11 }} className="muted">Знаю</div>
+          </div>
+          <div className="card" style={{ padding: 8, background: 'var(--learning-soft)', border: 'none' }}>
+            <div style={{ fontWeight: 700, color: 'var(--learning)' }}>{overall.learning}</div>
+            <div style={{ fontSize: 11 }} className="muted">Учу</div>
+          </div>
+          <div className="card" style={{ padding: 8, background: 'var(--surface-muted)', border: 'none' }}>
+            <div style={{ fontWeight: 700 }}>{overall.newCount}</div>
+            <div style={{ fontSize: 11 }} className="muted">Новых</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Accuracy & Streaks */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <div className="card">
+          <div className="row small muted" style={{ marginBottom: 6 }}>
+            <Target size={15} color="var(--accent)" />
+            <span>Общая точность</span>
+          </div>
+          <div style={{ fontSize: 22, fontWeight: 700 }}>{totalAcc}%</div>
+          <div className="small muted">
+            {stats.totalCorrect} из {stats.totalTasks} заданий
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="row small muted" style={{ marginBottom: 6 }}>
+            <Flame size={15} color="var(--warn)" />
+            <span>Серия дней</span>
+          </div>
+          <div style={{ fontSize: 22, fontWeight: 700 }}>{stats.currentStreak}</div>
+          <div className="small muted">Рекорд: {stats.bestStreak} дн.</div>
+        </div>
+
+        <div className="card">
+          <div className="row small muted" style={{ marginBottom: 6 }}>
+            <PenTool size={15} color="var(--learning)" />
+            <span>Рисование</span>
+          </div>
+          <div style={{ fontSize: 22, fontWeight: 700 }}>{drawAcc}%</div>
+          <div className="small muted">
+            {stats.drawSuccess} / {stats.drawAttempts} успешно
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="row small muted" style={{ marginBottom: 6 }}>
+            <CheckCircle2 size={15} color="var(--success)" />
+            <span>Выбор значения</span>
+          </div>
+          <div style={{ fontSize: 22, fontWeight: 700 }}>{quizAcc}%</div>
+          <div className="small muted">
+            {stats.quizSuccess} / {stats.quizAttempts} верно
+          </div>
+        </div>
+      </div>
+
+      {/* 14-day Activity Chart */}
+      <div className="card">
+        <div className="row-between" style={{ marginBottom: 10 }}>
+          <div className="row small muted">
+            <Award size={15} color="var(--accent)" />
+            <span>Активность за 14 дней</span>
+          </div>
+          <span className="small muted">Уроков: {stats.totalLessons}</span>
+        </div>
+
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(14, 1fr)',
+            gap: 4,
+            alignItems: 'end',
+            height: 76,
+          }}
+        >
+          {days.map((d) => {
+            const h = d.tasks > 0 ? Math.max(10, Math.round((d.tasks / maxDayTasks) * 54)) : 4;
+            return (
+              <div
+                key={d.key}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+                title={`${d.key}: ${d.tasks} заданий`}
+              >
+                <div
+                  style={{
+                    width: '100%',
+                    height: h,
+                    borderRadius: 4,
+                    background: d.tasks > 0 ? 'var(--accent)' : 'var(--surface-muted)',
+                    transition: 'height 0.2s ease',
+                  }}
+                />
+                <span style={{ fontSize: 10 }} className="muted">
+                  {d.label}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Per-Group Progress */}
+      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ fontWeight: 700, fontSize: 15 }}>
+          Прогресс по {sortMode === 'grade' ? 'классам' : 'уровням JLPT'}
+        </div>
+        {groups.map((g) => {
+          const s = computeGroupProgress(allKanji.filter(g.filter), progress);
+          return (
+            <div key={g.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div className="row-between small">
+                <span style={{ fontWeight: 600 }}>{g.title}</span>
+                <span className="muted">
+                  {s.completed}/{s.total} ({s.percent}%)
+                </span>
+              </div>
+              <div className="progress-track">
+                <div
+                  className={`progress-fill ${s.percent === 100 ? 'success' : ''}`}
+                  style={{ width: `${s.percent}%` }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
