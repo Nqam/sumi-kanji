@@ -90,6 +90,15 @@ export interface BackupPayload {
   progress: Record<string, KanjiProgress>;
 }
 
+export interface KanjiExample {
+  /** Japanese word */
+  w: string;
+  /** Kana reading */
+  r: string;
+  /** Russian translation */
+  ru: string;
+}
+
 export interface Point {
   x: number;
   y: number;

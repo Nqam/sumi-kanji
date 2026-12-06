@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, CheckCircle2, Cloud, HardDrive, Sparkles, X } from 'lucide-react';
-import type { KanjiEntry, UserSettings } from '../types/kanji';
+import type { KanjiEntry, KanjiExample, UserSettings } from '../types/kanji';
 import type { SessionStep, StudySession } from '../lib/sessionBuilder';
-import { loadStrokesForKanjiList } from '../lib/dataLoader';
+import { loadExamplesForKanjiList, loadStrokesForKanjiList } from '../lib/dataLoader';
 import type { StrokeVerifyResult } from '../lib/strokeMatcher';
 import type { SyncStatusState } from '../lib/syncManager';
+import { ExampleWordsList } from '../components/ExampleWordsList';
 import { StrokePlayer } from '../components/StrokePlayer';
 import { KanjiCanvas } from '../components/KanjiCanvas';
 
 const EMPTY_PATHS: string[] = [];
+const EMPTY_EXAMPLES: KanjiExample[] = [];
 
 interface StudySessionScreenProps {
   session: StudySession;
@@ -47,6 +49,7 @@ export function StudySessionScreen({
   const [steps, setSteps] = useState<SessionStep[]>(session.steps);
   const [index, setIndex] = useState(0);
   const [strokesMap, setStrokesMap] = useState<Record<string, string[]>>({});
+  const [examplesMap, setExamplesMap] = useState<Record<string, KanjiExample[]>>({});
   const [loadingStrokes, setLoadingStrokes] = useState(true);
 
   // Choice state
@@ -90,6 +93,11 @@ export function StudySessionScreen({
       .catch(() => {
         if (active) setLoadingStrokes(false);
       });
+    loadExamplesForKanjiList(session.kanjiList)
+      .then((map) => {
+        if (active) setExamplesMap(map);
+      })
+      .catch(() => {});
     return () => {
       active = false;
       if (autoAdvanceTimerRef.current !== null) {
@@ -309,6 +317,7 @@ export function StudySessionScreen({
 
   const kanji = currentStep.kanji;
   const expectedPaths = strokesMap[kanji.k] ?? EMPTY_PATHS;
+  const kanjiExamples = examplesMap[kanji.k] ?? EMPTY_EXAMPLES;
 
   return (
     <div className="session-shell">
@@ -376,6 +385,15 @@ export function StudySessionScreen({
               )}
             </div>
 
+            {kanjiExamples.length > 0 && (
+              <ExampleWordsList
+                targetKanji={kanji.k}
+                examples={kanjiExamples}
+                maxItems={3}
+                compact
+              />
+            )}
+
             <div className="row" style={{ gap: 8 }}>
               <button type="button" className="btn btn-secondary" onClick={handleMarkKnownInSession}>
                 <CheckCircle2 size={16} />
@@ -412,6 +430,16 @@ export function StudySessionScreen({
             {selectedChoice !== null && (
               <div className="jp small muted" style={{ marginTop: 10 }}>
                 {[...kanji.on, ...kanji.kun].slice(0, 4).join('・')}
+              </div>
+            )}
+            {selectedChoice !== null && kanjiExamples.length > 0 && (
+              <div style={{ marginTop: 10, textAlign: 'left' }}>
+                <ExampleWordsList
+                  targetKanji={kanji.k}
+                  examples={kanjiExamples}
+                  maxItems={2}
+                  compact
+                />
               </div>
             )}
           </div>

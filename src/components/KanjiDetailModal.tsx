@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, PenTool, RotateCcw, X } from 'lucide-react';
-import type { KanjiEntry, KanjiProgress, KanjiStatus } from '../types/kanji';
-import { loadStrokesForGrade } from '../lib/dataLoader';
+import type { KanjiEntry, KanjiExample, KanjiProgress, KanjiStatus } from '../types/kanji';
+import { loadExamplesForGrade, loadStrokesForGrade } from '../lib/dataLoader';
+import { ExampleWordsList } from './ExampleWordsList';
 import { StrokePlayer } from './StrokePlayer';
 
 interface KanjiDetailModalProps {
@@ -29,6 +30,7 @@ export function KanjiDetailModal({
   onPracticeDraw,
 }: KanjiDetailModalProps) {
   const [paths, setPaths] = useState<string[] | null>(null);
+  const [examples, setExamples] = useState<KanjiExample[]>([]);
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -51,6 +53,13 @@ export function KanjiDetailModal({
       })
       .catch(() => {
         if (active) setPaths([]);
+      });
+    loadExamplesForGrade(kanji.g)
+      .then((map) => {
+        if (active) setExamples(map[kanji.k] || []);
+      })
+      .catch(() => {
+        if (active) setExamples([]);
       });
     return () => {
       active = false;
@@ -129,6 +138,15 @@ export function KanjiDetailModal({
             )}
           </div>
         </div>
+
+        {examples.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div className="small muted" style={{ fontWeight: 600 }}>
+              Примеры слов
+            </div>
+            <ExampleWordsList targetKanji={kanji.k} examples={examples} maxItems={4} />
+          </div>
+        )}
 
         {progress && (progress.drawAttempts > 0 || progress.quizAttempts > 0) && (
           <div className="card" style={{ background: 'var(--surface-muted)', padding: '10px 12px' }}>

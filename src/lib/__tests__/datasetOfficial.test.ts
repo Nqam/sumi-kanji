@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { KanjiEntry } from '../../types/kanji';
+import type { KanjiEntry, KanjiExample } from '../../types/kanji';
 
 const DATA_DIR = path.resolve(__dirname, '../../../public/data');
 
@@ -74,5 +74,29 @@ describe('official MEXT 2020 & JEES dataset', () => {
       expect(paths.length).toBe(e.s);
       expect(e.ru.length).toBeGreaterThan(0);
     }
+  });
+
+  it('provides clean Russian example words for every single one of the 2136 kanji', () => {
+    const chunks = new Map<number, Record<string, KanjiExample[]>>();
+    for (const g of [1, 2, 3, 4, 5, 6, 8]) {
+      chunks.set(
+        g,
+        JSON.parse(fs.readFileSync(path.join(DATA_DIR, `examples-g${g}.json`), 'utf8'))
+      );
+    }
+
+    let ge3 = 0;
+    for (const e of entries) {
+      const exs = chunks.get(e.g)?.[e.k] || [];
+      expect(exs.length).toBeGreaterThanOrEqual(1);
+      if (exs.length >= 3) ge3++;
+      for (const ex of exs) {
+        expect(ex.w.length).toBeGreaterThan(0);
+        expect(ex.r.length).toBeGreaterThan(0);
+        expect(/[а-яА-ЯёЁ]/.test(ex.ru)).toBe(true);
+        expect(ex.ru).not.toMatch(/[{}]/);
+      }
+    }
+    expect(ge3).toBeGreaterThanOrEqual(2050);
   });
 });

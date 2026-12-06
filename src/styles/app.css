@@ -585,6 +585,27 @@ button {
   gap: 16px;
 }
 
+/* Example Words List */
+.example-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.example-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
+
+.example-list.compact .example-row {
+  padding: 5px 9px;
+}
+
 /* Smartphone Landscape Lock Overlay (hidden by default) */
 .phone-landscape-lock {
   display: none;
