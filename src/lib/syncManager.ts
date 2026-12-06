@@ -1,5 +1,6 @@
 import type { BackupPayload, DailyStat, KanjiProgress } from '../types/kanji';
 import {
+  findDriveFileByName,
   getCachedDriveToken,
   isDrivePreviouslyConnected,
   readDriveBackup,
@@ -241,10 +242,24 @@ export async function initializeSync(): Promise<{
     try {
       const token = await requestDriveToken(payload.settings.googleClientId, true);
       sync.driveConnected = true;
-      if (payload.settings.driveFileId) {
-        const drivePayload = await readDriveBackup(token, payload.settings.driveFileId);
+      let targetFileId = payload.settings.driveFileId;
+      if (!targetFileId) {
+        const existing = await findDriveFileByName(
+          token,
+          payload.settings.driveFolderId,
+          payload.settings.driveFileName
+        );
+        if (existing) {
+          targetFileId = existing.id;
+          payload.settings.driveFileId = existing.id;
+          payload.settings.driveFileName = existing.name;
+        }
+      }
+      if (targetFileId) {
+        const drivePayload = await readDriveBackup(token, targetFileId);
         if (drivePayload) {
           payload = mergeBackups(payload, drivePayload);
+          payload.settings.driveFileId = targetFileId;
           await saveLocalState(payload);
           if (handleCheck.status === 'granted') {
             await writeLocalFile(payload);
@@ -264,6 +279,9 @@ export async function initializeSync(): Promise<{
         payload.settings.driveFileId = ref.id;
         payload.settings.driveFileName = ref.name;
         await saveLocalState(payload);
+        if (handleCheck.status === 'granted') {
+          await writeLocalFile(payload);
+        }
         localStorage.removeItem(PENDING_DRIVE_KEY);
         sync.drivePending = false;
       }
@@ -279,21 +297,24 @@ export async function initializeSync(): Promise<{
 export async function persistProgressChange(
   payload: BackupPayload,
   immediate: boolean,
-  onSyncUpdate?: (patch: Partial<SyncStatusState>) => void
+  onSyncUpdate?: (patch: Partial<SyncStatusState>) => void,
+  options?: { skipDrive?: boolean }
 ): Promise<BackupPayload> {
   const stamped: BackupPayload = {
     ...payload,
     updatedAt: Date.now(),
   };
 
-  // Always save to IndexedDB + localStorage first
+  // Always save to IndexedDB + localStorage first (for offline continuation)
   await saveLocalState(stamped);
 
-  // Priority #1: Local file
+  // Priority #1: Local file (identical JSON)
   try {
     const writtenName = await writeLocalFile(stamped);
     if (writtenName) {
-      onSyncUpdate?.({ localLastSynced: Date.now(), localFileStatus: 'granted', lastError: null });
+      const now = Date.now();
+      saveLocalLastSynced(now);
+      onSyncUpdate?.({ localLastSynced: now, localFileStatus: 'granted', lastError: null });
     }
   } catch (err) {
     onSyncUpdate?.({
@@ -301,7 +322,11 @@ export async function persistProgressChange(
     });
   }
 
-  // Priority #2: Google Drive
+  if (options?.skipDrive) {
+    return stamped;
+  }
+
+  // Priority #2: Google Drive (identical JSON)
   const token = getCachedDriveToken();
   if (token) {
     const pushDrive = async () => {
@@ -322,7 +347,13 @@ export async function persistProgressChange(
         );
         if (!stamped.settings.driveFileId) {
           stamped.settings.driveFileId = ref.id;
+          stamped.settings.driveFileName = ref.name;
           await saveLocalState(stamped);
+          try {
+            await writeLocalFile(stamped);
+          } catch {
+            // ignore local mirror error
+          }
         }
         localStorage.removeItem(PENDING_DRIVE_KEY);
         onSyncUpdate?.({
@@ -330,9 +361,12 @@ export async function persistProgressChange(
           drivePending: false,
           driveConnected: true,
         });
-      } catch {
+      } catch (err) {
         localStorage.setItem(PENDING_DRIVE_KEY, '1');
-        onSyncUpdate?.({ drivePending: true });
+        onSyncUpdate?.({
+          drivePending: true,
+          lastError: err instanceof Error ? err.message : 'Ошибка синхронизации с Google Диском',
+        });
       }
     };
 

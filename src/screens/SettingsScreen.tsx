@@ -26,6 +26,7 @@ import {
 import {
   createDriveFolder,
   disconnectDrive,
+  findDriveFileByName,
   listDriveBackupFiles,
   listDriveFolders,
   readDriveBackup,
@@ -44,7 +45,7 @@ import {
 interface SettingsScreenProps {
   payload: BackupPayload;
   sync: SyncStatusState;
-  onReplacePayload: (next: BackupPayload) => Promise<void>;
+  onReplacePayload: (next: BackupPayload, opts?: { skipDrive?: boolean }) => Promise<void>;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
   onUpdateSync: (patch: Partial<SyncStatusState>) => void;
   onResetAll: () => Promise<void>;
@@ -169,6 +170,8 @@ export function SettingsScreen({
   const [driveFiles, setDriveFiles] = useState<DriveFileRef[]>([]);
   const [newFolderName, setNewFolderName] = useState('');
   const [showDriveHelp, setShowDriveHelp] = useState(false);
+  const [driveStatusMsg, setDriveStatusMsg] = useState<string | null>(null);
+  const [driveErrorMsg, setDriveErrorMsg] = useState<string | null>(null);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
 
   const toggleSection = (id: string) => {
@@ -288,6 +291,8 @@ export function SettingsScreen({
   const syncWithDrive = async (connectMode: boolean) => {
     setErrorMsg(null);
     setStatusMsg(null);
+    setDriveErrorMsg(null);
+    setDriveStatusMsg(null);
     setBusy(true);
     try {
       const effectiveClientId = clientIdDraft.trim();
@@ -302,7 +307,6 @@ export function SettingsScreen({
       };
 
       const token = await requestDriveToken(effectiveClientId, false);
-      onUpdateSync({ driveConnected: true });
 
       if (connectMode) {
         const [folderList, fileList] = await Promise.all([
@@ -313,8 +317,22 @@ export function SettingsScreen({
         setDriveFiles(fileList);
       }
 
-      if (current.settings.driveFileId) {
-        const remote = await readDriveBackup(token, current.settings.driveFileId);
+      let targetFileId = current.settings.driveFileId;
+      if (!targetFileId) {
+        const existing = await findDriveFileByName(
+          token,
+          current.settings.driveFolderId,
+          current.settings.driveFileName
+        );
+        if (existing) {
+          targetFileId = existing.id;
+          current.settings.driveFileId = existing.id;
+          current.settings.driveFileName = existing.name;
+        }
+      }
+
+      if (targetFileId) {
+        const remote = await readDriveBackup(token, targetFileId);
         if (remote) {
           current = mergeBackups(current, remote);
         }
@@ -323,7 +341,7 @@ export function SettingsScreen({
       const ref = await writeDriveBackup(
         token,
         {
-          fileId: current.settings.driveFileId,
+          fileId: targetFileId || current.settings.driveFileId,
           folderId: current.settings.driveFolderId,
           fileName: current.settings.driveFileName,
         },
@@ -338,17 +356,23 @@ export function SettingsScreen({
           driveFileName: ref.name,
         },
       };
-      await onReplacePayload(current);
+      await onReplacePayload(current, { skipDrive: true });
       onUpdateSync({
         driveConnected: true,
+        driveFileName: ref.name,
         driveLastSynced: Date.now(),
         drivePending: false,
+        lastError: null,
       });
-      setStatusMsg(
-        connectMode ? 'Google Диск подключён и синхронизирован' : 'Бэкап на Google Диск обновлён'
+      setDriveStatusMsg(
+        connectMode
+          ? `Подключено и сохранено (${ref.name}). Одинаковый бэкап записан локально и на Диск.`
+          : `Синхронизировано (${ref.name}) — локальная копия и Google Диск идентичны.`
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Ошибка Google Диска');
+      const msg = err instanceof Error ? err.message : 'Ошибка Google Диска';
+      setDriveErrorMsg(msg);
+      setErrorMsg(msg);
     } finally {
       setBusy(false);
     }
@@ -356,7 +380,8 @@ export function SettingsScreen({
 
   const handleLoadDriveFolders = async () => {
     setBusy(true);
-    setErrorMsg(null);
+    setDriveErrorMsg(null);
+    setDriveStatusMsg(null);
     try {
       const token = await requestDriveToken(clientIdDraft.trim(), false);
       const [folderList, fileList] = await Promise.all([
@@ -366,29 +391,70 @@ export function SettingsScreen({
       setFolders(folderList);
       setDriveFiles(fileList);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Не удалось загрузить папки');
+      setDriveErrorMsg(err instanceof Error ? err.message : 'Не удалось загрузить папки');
     } finally {
       setBusy(false);
     }
   };
 
   const handleCreateDriveFolder = async () => {
-    if (!newFolderName.trim()) return;
+    const folderTitle = newFolderName.trim();
+    if (!folderTitle) return;
     setBusy(true);
-    setErrorMsg(null);
+    setDriveErrorMsg(null);
+    setDriveStatusMsg(null);
     try {
       const token = await requestDriveToken(clientIdDraft.trim(), false);
-      const created = await createDriveFolder(token, newFolderName.trim());
-      setFolders((prev) => [...prev, created]);
-      onUpdateSettings({
-        driveFolderId: created.id,
-        driveFolderName: created.name,
-        driveFileId: '',
+      const created = await createDriveFolder(token, folderTitle);
+      setFolders((prev) => [
+        ...prev.filter((f) => f.id !== created.id),
+        created,
+      ]);
+
+      const nextPayload: BackupPayload = {
+        ...payload,
+        updatedAt: Date.now(),
+        settings: {
+          ...payload.settings,
+          googleClientId: clientIdDraft.trim(),
+          driveFolderId: created.id,
+          driveFolderName: created.name,
+          driveFileId: '',
+          driveFileName: driveFileNameDraft.trim() || payload.settings.driveFileName,
+        },
+      };
+
+      const ref = await writeDriveBackup(
+        token,
+        {
+          folderId: created.id,
+          fileName: nextPayload.settings.driveFileName,
+        },
+        nextPayload
+      );
+
+      const finalPayload: BackupPayload = {
+        ...nextPayload,
+        settings: {
+          ...nextPayload.settings,
+          driveFileId: ref.id,
+          driveFileName: ref.name,
+        },
+      };
+      await onReplacePayload(finalPayload, { skipDrive: true });
+      onUpdateSync({
+        driveConnected: true,
+        driveFileName: ref.name,
+        driveLastSynced: Date.now(),
+        drivePending: false,
+        lastError: null,
       });
       setNewFolderName('');
-      setStatusMsg(`Создана и выбрана папка «${created.name}»`);
+      setDriveStatusMsg(`Создана папка «${created.name}» и сохранён бэкап ${ref.name}`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Ошибка создания папки');
+      const msg = err instanceof Error ? err.message : 'Ошибка создания папки';
+      setDriveErrorMsg(msg);
+      setErrorMsg(msg);
     } finally {
       setBusy(false);
     }
@@ -800,6 +866,39 @@ export function SettingsScreen({
         open={Boolean(openSections.drive)}
         onToggle={() => toggleSection('drive')}
       >
+        <div className="small muted">
+          На устройство (и локальный файл) и в Google Диск записывается одинаковый JSON-бэкап со всем прогрессом и настройками — без интернета вы спокойно продолжаете заниматься с последней копии.
+        </div>
+
+        {driveStatusMsg && (
+          <div
+            className="card"
+            style={{
+              padding: '8px 10px',
+              borderColor: 'var(--success)',
+              background: 'var(--success-soft)',
+            }}
+          >
+            <div className="small" style={{ color: 'var(--success)', fontWeight: 600 }}>
+              {driveStatusMsg}
+            </div>
+          </div>
+        )}
+
+        {driveErrorMsg && (
+          <div
+            className="card"
+            style={{
+              padding: '8px 10px',
+              borderColor: 'var(--danger)',
+              background: 'var(--danger-soft)',
+            }}
+          >
+            <div className="small" style={{ color: 'var(--danger)', fontWeight: 600 }}>
+              {driveErrorMsg}
+            </div>
+          </div>
+        )}
 
         <div>
           <div className="row-between" style={{ marginBottom: 4 }}>

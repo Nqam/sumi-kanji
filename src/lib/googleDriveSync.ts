@@ -64,7 +64,7 @@ export function loadGisScript(): Promise<void> {
 
 export function getCachedDriveToken(): string | null {
   try {
-    const raw = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    const raw = localStorage.getItem(TOKEN_STORAGE_KEY) || sessionStorage.getItem(TOKEN_STORAGE_KEY);
     if (!raw) return null;
     const rec = JSON.parse(raw) as TokenRecord;
     if (rec.accessToken && Date.now() < rec.expiresAt - 30_000) {
@@ -81,8 +81,12 @@ function saveDriveToken(token: string, expiresInSec = 3600): void {
     accessToken: token,
     expiresAt: Date.now() + expiresInSec * 1000,
   };
-  sessionStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(rec));
-  localStorage.setItem(CONNECTED_FLAG_KEY, '1');
+  try {
+    localStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(rec));
+    localStorage.setItem(CONNECTED_FLAG_KEY, '1');
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export function isDrivePreviouslyConnected(): boolean {
@@ -91,6 +95,7 @@ export function isDrivePreviouslyConnected(): boolean {
 
 export function disconnectDrive(): void {
   const tok = getCachedDriveToken();
+  localStorage.removeItem(TOKEN_STORAGE_KEY);
   sessionStorage.removeItem(TOKEN_STORAGE_KEY);
   localStorage.removeItem(CONNECTED_FLAG_KEY);
   if (tok && window.google?.accounts?.oauth2?.revoke) {
@@ -139,6 +144,35 @@ export async function requestDriveToken(
   });
 }
 
+async function parseDriveError(resp: Response, fallback: string): Promise<string> {
+  try {
+    const data = (await resp.json()) as {
+      error?: { message?: string; errors?: Array<{ reason?: string; message?: string }> };
+    };
+    const msg = data?.error?.message || '';
+    const reason = data?.error?.errors?.[0]?.reason || '';
+    const combined = `${reason} ${msg}`.toLowerCase();
+    if (
+      combined.includes('accessnotconfigured') ||
+      combined.includes('has not been used') ||
+      combined.includes('api has not been used') ||
+      combined.includes('is disabled')
+    ) {
+      return 'Google Drive API не включён в Google Cloud Console. Включите «Google Drive API» в разделе APIs & Services → Library и повторите через минуту.';
+    }
+    if (
+      combined.includes('insufficientpermissions') ||
+      combined.includes('insufficient authentication scopes')
+    ) {
+      return 'Не выданы права на Google Диск. Нажмите «Отключить», подключитесь заново и поставьте галочку доступа к Google Диску.';
+    }
+    if (msg) return `${fallback} (${resp.status}): ${msg}`;
+  } catch {
+    // ignore non-JSON body
+  }
+  return `${fallback} (${resp.status})`;
+}
+
 async function driveFetch(url: string, token: string, init?: RequestInit): Promise<Response> {
   const resp = await fetch(url, {
     ...init,
@@ -148,6 +182,7 @@ async function driveFetch(url: string, token: string, init?: RequestInit): Promi
     },
   });
   if (resp.status === 401) {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
     sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     throw new Error('Сессия Google Диска истекла — подключитесь повторно');
   }
@@ -160,7 +195,7 @@ export async function listDriveFolders(token: string): Promise<DriveFolder[]> {
   );
   const url = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&orderBy=name&pageSize=50`;
   const resp = await driveFetch(url, token);
-  if (!resp.ok) throw new Error(`Ошибка получения папок Drive (${resp.status})`);
+  if (!resp.ok) throw new Error(await parseDriveError(resp, 'Ошибка получения папок Drive'));
   const data = (await resp.json()) as { files?: DriveFolder[] };
   return [{ id: 'root', name: 'Мой диск (корень)' }, ...(data.files || [])];
 }
@@ -174,7 +209,7 @@ export async function createDriveFolder(token: string, name: string): Promise<Dr
       mimeType: 'application/vnd.google-apps.folder',
     }),
   });
-  if (!resp.ok) throw new Error(`Не удалось создать папку (${resp.status})`);
+  if (!resp.ok) throw new Error(await parseDriveError(resp, 'Не удалось создать папку'));
   return (await resp.json()) as DriveFolder;
 }
 
@@ -189,7 +224,7 @@ export async function listDriveBackupFiles(
   const q = encodeURIComponent(parts.join(' and '));
   const url = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)&orderBy=modifiedTime desc&pageSize=25`;
   const resp = await driveFetch(url, token);
-  if (!resp.ok) throw new Error(`Ошибка списка файлов Drive (${resp.status})`);
+  if (!resp.ok) throw new Error(await parseDriveError(resp, 'Ошибка списка файлов Drive'));
   const data = (await resp.json()) as { files?: DriveFileRef[] };
   return data.files || [];
 }
@@ -199,7 +234,7 @@ export async function readDriveBackup(token: string, fileId: string): Promise<Ba
   const resp = await driveFetch(url, token);
   if (!resp.ok) {
     if (resp.status === 404) return null;
-    throw new Error(`Ошибка чтения файла Drive (${resp.status})`);
+    throw new Error(await parseDriveError(resp, 'Ошибка чтения файла Drive'));
   }
   const json = await resp.json();
   return normalizeBackupPayload(json);
@@ -295,7 +330,7 @@ export async function writeDriveBackup(
   }
 
   if (!resp.ok) {
-    throw new Error(`Ошибка сохранения на Google Диск (${resp.status})`);
+    throw new Error(await parseDriveError(resp, 'Ошибка сохранения на Google Диск'));
   }
   return (await resp.json()) as DriveFileRef;
 }

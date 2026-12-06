@@ -184,10 +184,10 @@ export function App() {
   }, [updateSyncPatch]);
 
   const commitPayload = useCallback(
-    (next: BackupPayload, immediate = false) => {
+    (next: BackupPayload, immediate = false, options?: { skipDrive?: boolean }) => {
       payloadRef.current = next;
       setPayload(next);
-      return persistProgressChange(next, immediate, updateSyncPatch);
+      return persistProgressChange(next, immediate, updateSyncPatch, options);
     },
     [updateSyncPatch]
   );
@@ -549,9 +549,9 @@ export function App() {
               <SettingsScreen
                 payload={payload}
                 sync={sync}
-                onReplacePayload={async (next) => {
+                onReplacePayload={async (next, opts) => {
                   dismissBackupPrompt();
-                  await commitPayload(next, true);
+                  await commitPayload(next, true, opts);
                 }}
                 onUpdateSettings={handleUpdateSettings}
                 onUpdateSync={updateSyncPatch}
