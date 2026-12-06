@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sumi-kanji-v17';
+const CACHE_NAME = 'sumi-kanji-v18';
 const BASE = '/sumi-kanji/';
 
 self.addEventListener('install', (event) => {
@@ -10,6 +10,10 @@ self.addEventListener('install', (event) => {
         BASE,
         `${BASE}index.html`,
         `${BASE}icon.svg`,
+        `${BASE}icon-192.png`,
+        `${BASE}icon-512.png`,
+        `${BASE}icon-maskable-512.png`,
+        `${BASE}apple-touch-icon.png`,
         `${BASE}manifest.webmanifest`,
         `${BASE}data/kanji.json`,
       ];
