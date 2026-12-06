@@ -22,6 +22,7 @@ import {
   recordTaskOutcome,
   setKanjiStatus,
 } from './lib/progressUpdater';
+import { isDrivePreviouslyConnected } from './lib/googleDriveSync';
 import {
   flushPendingDriveSync,
   initializeSync,
@@ -58,14 +59,23 @@ export function App() {
   const payloadRef = useRef<BackupPayload>(payload);
   payloadRef.current = payload;
 
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
+
   const [sync, setSync] = useState<SyncStatusState>(() => {
     const initial = loadSyncSnapshot();
     const hasFile = Boolean(initial.settings.localFileName);
+    const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+    const driveConfigured = Boolean(
+      initial.settings.googleClientId && isDrivePreviouslyConnected()
+    );
     return {
       localFileStatus: 'none',
       localFileName: initial.settings.localFileName,
       localLastSynced: hasFile ? loadSavedLocalLastSynced() : null,
       driveConnected: false,
+      driveOffline: driveConfigured && !online,
       driveFileName: initial.settings.driveFileName,
       driveLastSynced: null,
       drivePending: false,
@@ -165,10 +175,16 @@ export function App() {
     setSync((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  // Auto-flush Drive when back online or when app moves to background
+  // Auto-flush Drive when back online or when app moves to background, and track offline state
   useEffect(() => {
     const onOnline = () => {
+      setIsOnline(true);
+      updateSyncPatch({ driveOffline: false });
       void flushPendingDriveSync(payloadRef.current, updateSyncPatch);
+    };
+    const onOffline = () => {
+      setIsOnline(false);
+      updateSyncPatch({ driveOffline: true });
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
@@ -176,9 +192,11 @@ export function App() {
       }
     };
     window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [updateSyncPatch]);
@@ -407,7 +425,13 @@ export function App() {
           settings={payload.settings}
           onRecordResult={handleRecordTask}
           onRecordBlitzBest={handleRecordBlitzBest}
-          onClose={() => setActiveMiniGame(null)}
+          onSessionFlush={() => {
+            void persistProgressChange(payloadRef.current, true, updateSyncPatch);
+          }}
+          onClose={() => {
+            setActiveMiniGame(null);
+            void persistProgressChange(payloadRef.current, true, updateSyncPatch);
+          }}
         />
       </>
     );
@@ -435,10 +459,31 @@ export function App() {
               Файл ✓
             </button>
           )}
-          {sync.driveConnected && (
-            <span className="pill learning" style={{ fontSize: 11 }}>
+          {sync.driveConnected && isOnline && !sync.driveOffline ? (
+            <button
+              type="button"
+              className="pill learning"
+              style={{ fontSize: 11, cursor: 'pointer', border: 'none' }}
+              onClick={() => setTab('settings')}
+              title="Google Диск синхронизирован"
+            >
               Диск ✓
-            </span>
+            </button>
+          ) : (
+            Boolean(
+              payload.settings.googleClientId &&
+                (sync.driveConnected || sync.driveOffline || isDrivePreviouslyConnected())
+            ) && (
+              <button
+                type="button"
+                className="pill"
+                style={{ fontSize: 11, cursor: 'pointer', border: 'none' }}
+                onClick={() => setTab('settings')}
+                title="Google Диск недоступен — прогресс сохраняется локально"
+              >
+                Диск недоступен
+              </button>
+            )
           )}
           <button
             type="button"

@@ -20,6 +20,7 @@ export interface SyncStatusState {
   localFileName: string;
   localLastSynced: number | null;
   driveConnected: boolean;
+  driveOffline: boolean;
   driveFileName: string;
   driveLastSynced: number | null;
   drivePending: boolean;
@@ -28,6 +29,28 @@ export interface SyncStatusState {
 
 const PENDING_DRIVE_KEY = 'sumi-gdrive-pending';
 const LOCAL_LAST_SYNCED_KEY = 'sumi-local-last-synced';
+
+function setPendingDriveFlag(pending: boolean): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (pending) localStorage.setItem(PENDING_DRIVE_KEY, '1');
+    else localStorage.removeItem(PENDING_DRIVE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function getPendingDriveFlag(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(PENDING_DRIVE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function isNavigatorOnline(): boolean {
+  return typeof navigator === 'undefined' ? true : navigator.onLine;
+}
 
 export function loadSavedLocalLastSynced(): number | null {
   try {
@@ -202,18 +225,23 @@ export async function initializeSync(): Promise<{
   let payload = await loadLocalState();
   const handleCheck = await checkSavedHandle();
 
+  const online = isNavigatorOnline();
+  const drivePreviouslyConnected = Boolean(getCachedDriveToken()) || isDrivePreviouslyConnected();
+  const driveConfigured = Boolean(payload.settings.googleClientId && drivePreviouslyConnected);
+
   const sync: SyncStatusState = {
     localFileStatus: handleCheck.status,
     localFileName: handleCheck.fileName || payload.settings.localFileName,
     localLastSynced: payload.settings.localFileName ? loadSavedLocalLastSynced() : null,
-    driveConnected: Boolean(getCachedDriveToken()),
+    driveConnected: Boolean(getCachedDriveToken()) && online,
+    driveOffline: driveConfigured && !online,
     driveFileName: payload.settings.driveFileName,
     driveLastSynced: null,
-    drivePending: localStorage.getItem(PENDING_DRIVE_KEY) === '1',
+    drivePending: getPendingDriveFlag(),
     lastError: null,
   };
 
-  // 1. Priority #1: Local File
+  // 1. Priority #1: Local File (always read if granted, online or offline)
   if (handleCheck.status === 'granted') {
     try {
       const fileRes = await readLocalFile();
@@ -233,15 +261,12 @@ export async function initializeSync(): Promise<{
     }
   }
 
-  // 2. Priority #2: Google Drive (if previously connected & online)
-  if (
-    navigator.onLine &&
-    payload.settings.googleClientId &&
-    (sync.driveConnected || isDrivePreviouslyConnected())
-  ) {
+  // 2. Priority #2: Google Drive (only when online & configured)
+  if (online && driveConfigured) {
     try {
       const token = await requestDriveToken(payload.settings.googleClientId, true);
       sync.driveConnected = true;
+      sync.driveOffline = false;
       let targetFileId = payload.settings.driveFileId;
       if (!targetFileId) {
         const existing = await findDriveFileByName(
@@ -255,8 +280,9 @@ export async function initializeSync(): Promise<{
           payload.settings.driveFileName = existing.name;
         }
       }
+      let drivePayload: BackupPayload | null = null;
       if (targetFileId) {
-        const drivePayload = await readDriveBackup(token, targetFileId);
+        drivePayload = await readDriveBackup(token, targetFileId);
         if (drivePayload) {
           payload = mergeBackups(payload, drivePayload);
           payload.settings.driveFileId = targetFileId;
@@ -266,7 +292,8 @@ export async function initializeSync(): Promise<{
           }
         }
       }
-      if (sync.drivePending || !payload.settings.driveFileId) {
+      const localNewerThanDrive = !drivePayload || payload.updatedAt > drivePayload.updatedAt;
+      if (sync.drivePending || !payload.settings.driveFileId || localNewerThanDrive) {
         const ref = await writeDriveBackup(
           token,
           {
@@ -282,12 +309,14 @@ export async function initializeSync(): Promise<{
         if (handleCheck.status === 'granted') {
           await writeLocalFile(payload);
         }
-        localStorage.removeItem(PENDING_DRIVE_KEY);
+        setPendingDriveFlag(false);
         sync.drivePending = false;
       }
       sync.driveLastSynced = Date.now();
     } catch {
-      // Silent auth may fail if session expired; user can reconnect in Sync tab
+      // Silent auth or network failure: mark Drive unavailable without error spam
+      sync.driveConnected = false;
+      sync.driveOffline = true;
     }
   }
 
@@ -328,11 +357,24 @@ export async function persistProgressChange(
 
   // Priority #2: Google Drive (identical JSON)
   const token = getCachedDriveToken();
+  const online = isNavigatorOnline();
+  const driveConfigured = Boolean(
+    stamped.settings.googleClientId && (token || isDrivePreviouslyConnected())
+  );
+
+  if (!online) {
+    if (driveConfigured) {
+      setPendingDriveFlag(true);
+      onSyncUpdate?.({ drivePending: true, driveOffline: true });
+    }
+    return stamped;
+  }
+
   if (token) {
     const pushDrive = async () => {
-      if (!navigator.onLine) {
-        localStorage.setItem(PENDING_DRIVE_KEY, '1');
-        onSyncUpdate?.({ drivePending: true });
+      if (!isNavigatorOnline()) {
+        setPendingDriveFlag(true);
+        onSyncUpdate?.({ drivePending: true, driveOffline: true });
         return;
       }
       try {
@@ -355,17 +397,25 @@ export async function persistProgressChange(
             // ignore local mirror error
           }
         }
-        localStorage.removeItem(PENDING_DRIVE_KEY);
+        setPendingDriveFlag(false);
         onSyncUpdate?.({
           driveLastSynced: Date.now(),
           drivePending: false,
+          driveOffline: false,
           driveConnected: true,
         });
       } catch (err) {
-        localStorage.setItem(PENDING_DRIVE_KEY, '1');
+        setPendingDriveFlag(true);
+        const isNetwork = !isNavigatorOnline() || err instanceof TypeError;
         onSyncUpdate?.({
           drivePending: true,
-          lastError: err instanceof Error ? err.message : 'Ошибка синхронизации с Google Диском',
+          driveOffline: isNetwork,
+          ...(isNetwork
+            ? {}
+            : {
+                lastError:
+                  err instanceof Error ? err.message : 'Ошибка синхронизации с Google Диском',
+              }),
         });
       }
     };
@@ -376,7 +426,7 @@ export async function persistProgressChange(
     }
 
     // Mark pending immediately so closing the tab during debounce never drops the sync flag
-    localStorage.setItem(PENDING_DRIVE_KEY, '1');
+    setPendingDriveFlag(true);
     onSyncUpdate?.({ drivePending: true });
 
     if (immediate) {
@@ -386,9 +436,9 @@ export async function persistProgressChange(
         void pushDrive();
       }, 1500);
     }
-  } else if (isDrivePreviouslyConnected()) {
-    localStorage.setItem(PENDING_DRIVE_KEY, '1');
-    onSyncUpdate?.({ drivePending: true });
+  } else if (driveConfigured) {
+    setPendingDriveFlag(true);
+    onSyncUpdate?.({ drivePending: true, driveOffline: true });
   }
 
   return stamped;
@@ -398,9 +448,16 @@ export async function flushPendingDriveSync(
   payload: BackupPayload,
   onSyncUpdate?: (patch: Partial<SyncStatusState>) => void
 ): Promise<void> {
-  if (localStorage.getItem(PENDING_DRIVE_KEY) !== '1') return;
+  if (!getPendingDriveFlag()) return;
+  if (!isNavigatorOnline()) {
+    onSyncUpdate?.({ driveOffline: true });
+    return;
+  }
   const token = getCachedDriveToken();
-  if (!token || !navigator.onLine) return;
+  if (!token) {
+    onSyncUpdate?.({ driveOffline: true });
+    return;
+  }
 
   if (driveDebounceTimer !== null) {
     window.clearTimeout(driveDebounceTimer);
@@ -419,15 +476,23 @@ export async function flushPendingDriveSync(
     );
     if (!payload.settings.driveFileId) {
       payload.settings.driveFileId = ref.id;
+      payload.settings.driveFileName = ref.name;
       await saveLocalState(payload);
+      try {
+        await writeLocalFile(payload);
+      } catch {
+        // ignore local mirror error
+      }
     }
-    localStorage.removeItem(PENDING_DRIVE_KEY);
+    setPendingDriveFlag(false);
     onSyncUpdate?.({
       driveLastSynced: Date.now(),
       drivePending: false,
+      driveOffline: false,
       driveConnected: true,
     });
   } catch {
-    // keep pending flag for next online/startup
+    // keep pending flag silently for next online/startup
+    onSyncUpdate?.({ driveOffline: true });
   }
 }

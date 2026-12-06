@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createEmptyBackup, DEFAULT_SETTINGS, type KanjiProgress } from '../../types/kanji';
 import { getDisplayStreak, getLocalDateKey } from '../progressUpdater';
 import { normalizeBackupPayload } from '../storage';
-import { mergeBackups, restoreImportedBackup } from '../syncManager';
+import { mergeBackups, persistProgressChange, restoreImportedBackup, type SyncStatusState } from '../syncManager';
 
 function makeProg(status: KanjiProgress['status'], updatedAt: number): KanjiProgress {
   return {
@@ -148,5 +148,37 @@ describe('syncManager mergeBackups', () => {
     expect(restored.progress['一']?.status).toBe('mastered');
     expect(restored.settings.localFileName).toBe('my-backup.json');
     expect(restored.resetAt).toBeUndefined();
+  });
+
+  it('marks driveOffline and drivePending silently without lastError when offline', async () => {
+    const originalNav = globalThis.navigator;
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { onLine: false },
+      configurable: true,
+    });
+    const prevStorage = globalThis.localStorage;
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+      configurable: true,
+    });
+    store.set('sumi-gdrive-connected', '1');
+
+    try {
+      const payload = createEmptyBackup(1000);
+      payload.settings.googleClientId = 'client-123';
+      const patches: Array<Partial<SyncStatusState>> = [];
+      await persistProgressChange(payload, true, (p) => patches.push(p));
+
+      expect(patches.some((p) => p.driveOffline === true && p.drivePending === true)).toBe(true);
+      expect(patches.some((p) => Boolean(p.lastError))).toBe(false);
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', { value: originalNav, configurable: true });
+      Object.defineProperty(globalThis, 'localStorage', { value: prevStorage, configurable: true });
+    }
   });
 });

@@ -21,6 +21,7 @@ interface MiniGameScreenProps {
     drawScore?: number
   ) => void;
   onRecordBlitzBest: (score: number) => void;
+  onSessionFlush?: () => void;
   onClose: () => void;
 }
 
@@ -69,6 +70,7 @@ export function MiniGameScreen({
   settings,
   onRecordResult,
   onRecordBlitzBest,
+  onSessionFlush,
   onClose,
 }: MiniGameScreenProps) {
   const [runSeed, setRunSeed] = useState(0);
@@ -99,6 +101,7 @@ export function MiniGameScreen({
           pool={pool}
           hapticsEnabled={settings.hapticsEnabled}
           onRecordResult={onRecordResult}
+          onSessionFlush={onSessionFlush}
           onRestart={restart}
           onClose={onClose}
         />
@@ -110,6 +113,7 @@ export function MiniGameScreen({
           pool={pool}
           hapticsEnabled={settings.hapticsEnabled}
           onRecordResult={onRecordResult}
+          onSessionFlush={onSessionFlush}
           onRestart={restart}
           onClose={onClose}
         />
@@ -122,6 +126,7 @@ export function MiniGameScreen({
           allKanji={allKanji}
           hapticsEnabled={settings.hapticsEnabled}
           onRecordResult={onRecordResult}
+          onSessionFlush={onSessionFlush}
           onRestart={restart}
           onClose={onClose}
         />
@@ -137,6 +142,7 @@ export function MiniGameScreen({
           settings={settings}
           onRecordResult={onRecordResult}
           onRecordBlitzBest={onRecordBlitzBest}
+          onSessionFlush={onSessionFlush}
           onRestart={restart}
           onClose={onClose}
         />
@@ -151,12 +157,14 @@ function PairsMiniGame({
   pool,
   hapticsEnabled,
   onRecordResult,
+  onSessionFlush,
   onRestart,
   onClose,
 }: {
   pool: KanjiEntry[];
   hapticsEnabled: boolean;
   onRecordResult: MiniGameScreenProps['onRecordResult'];
+  onSessionFlush?: () => void;
   onRestart: () => void;
   onClose: () => void;
 }) {
@@ -212,6 +220,7 @@ function PairsMiniGame({
           { label: 'Пар', value: String(totalPairs) },
           { label: 'Ошибок', value: String(totalMistakes) },
         ]}
+        onMount={onSessionFlush}
         onRestart={onRestart}
         onClose={onClose}
       />
@@ -251,12 +260,14 @@ function MemoryMiniGame({
   pool,
   hapticsEnabled,
   onRecordResult,
+  onSessionFlush,
   onRestart,
   onClose,
 }: {
   pool: KanjiEntry[];
   hapticsEnabled: boolean;
   onRecordResult: MiniGameScreenProps['onRecordResult'];
+  onSessionFlush?: () => void;
   onRestart: () => void;
   onClose: () => void;
 }) {
@@ -336,6 +347,7 @@ function MemoryMiniGame({
           { label: 'Ходов', value: String(moves) },
           { label: 'Время', value: `${secs}с` },
         ]}
+        onMount={onSessionFlush}
         onRestart={onRestart}
         onClose={onClose}
       />
@@ -392,6 +404,7 @@ function SharpEyeMiniGame({
   allKanji,
   hapticsEnabled,
   onRecordResult,
+  onSessionFlush,
   onRestart,
   onClose,
 }: {
@@ -399,6 +412,7 @@ function SharpEyeMiniGame({
   allKanji: KanjiEntry[];
   hapticsEnabled: boolean;
   onRecordResult: MiniGameScreenProps['onRecordResult'];
+  onSessionFlush?: () => void;
   onRestart: () => void;
   onClose: () => void;
 }) {
@@ -455,6 +469,7 @@ function SharpEyeMiniGame({
           { label: 'Верно', value: `${correctCount}/${rounds.length}` },
           { label: 'Время', value: `${secs}с` },
         ]}
+        onMount={onSessionFlush}
         onRestart={onRestart}
         onClose={onClose}
       />
@@ -512,6 +527,7 @@ function BlitzMiniGame({
   settings,
   onRecordResult,
   onRecordBlitzBest,
+  onSessionFlush,
   onRestart,
   onClose,
 }: {
@@ -522,6 +538,7 @@ function BlitzMiniGame({
   settings: Pick<UserSettings, 'hapticsEnabled' | 'showStrokeCountHint'>;
   onRecordResult: MiniGameScreenProps['onRecordResult'];
   onRecordBlitzBest: (score: number) => void;
+  onSessionFlush?: () => void;
   onRestart: () => void;
   onClose: () => void;
 }) {
@@ -669,6 +686,7 @@ function BlitzMiniGame({
           { label: 'Верно', value: `${correct}/${answered}` },
           { label: 'Макс. комбо', value: `×${maxCombo}` },
         ]}
+        onMount={onSessionFlush}
         onRestart={onRestart}
         onClose={onClose}
       />
@@ -798,15 +816,22 @@ function MiniGameSummary({
   title,
   subtitle,
   stats,
+  onMount,
   onRestart,
   onClose,
 }: {
   title: string;
   subtitle: string;
   stats: Array<{ label: string; value: string }>;
+  onMount?: () => void;
   onRestart: () => void;
   onClose: () => void;
 }) {
+  useEffect(() => {
+    onMount?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
     <div className="card session-summary-card" style={{ marginTop: 18 }}>
       <div style={{ textAlign: 'center' }}>
