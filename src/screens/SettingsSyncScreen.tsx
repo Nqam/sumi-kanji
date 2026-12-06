@@ -617,7 +617,7 @@ export function SettingsSyncScreen({
       </div>
 
       <div className="small muted" style={{ textAlign: 'center', padding: '6px 0 12px' }}>
-        Sumi Kanji • Начертания: KanjiVG (CC BY-SA 3.0)
+        Sumi Kanji • MEXT (2020) • EDRDG KANJIDIC2 • KanjiVG (CC BY-SA 3.0)
       </div>
     </>
   );

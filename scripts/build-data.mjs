@@ -6,9 +6,22 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = path.resolve(__dirname, '../public/data');
 
-const JOUYOU_URL = 'https://raw.githubusercontent.com/davidluzgouveia/kanji-data/master/kanji-jouyou.json';
-const RU_CSV_URL = 'https://raw.githubusercontent.com/sachebotarev/kanji/main/data/catalog/kanji.csv';
-const KANJIVG_URL = 'https://github.com/KanjiVG/kanjivg/releases/download/r20260714/kanjivg-20260714.xml.gz';
+// Official EDRDG KANJIDIC2 JSON (encodes MEXT 2020 school grades & official JEES 1-4kyu JLPT levels)
+const KANJIDIC2_TGZ_URL =
+  'https://github.com/scriptin/jmdict-simplified/releases/download/3.6.2%2B20261201004531/kanjidic2-en-3.6.2%2B20261201004531.json.tgz';
+// Reference hint only for splitting JEES 2級 (739 kanji) into N3 (370) and N2 (369)
+const JLPT_SPLIT_HINT_URL =
+  'https://raw.githubusercontent.com/davidluzgouveia/kanji-data/master/kanji-jouyou.json';
+const RU_CSV_URL =
+  'https://raw.githubusercontent.com/sachebotarev/kanji/main/data/catalog/kanji.csv';
+const KANJIVG_URL =
+  'https://github.com/KanjiVG/kanjivg/releases/download/r20260714/kanjivg-20260714.xml.gz';
+
+// Normalize 2 SIP/variant Joyo literals in KANJIDIC2 to standard BMP display kanji
+const LITERAL_NORMALIZE = {
+  '𠮟': '叱', // U+20B9F -> U+53F1
+  '剝': '剥', // U+525D -> U+5265
+};
 
 // Manual Russian fallbacks for Joyo kanji absent from sachebotarev/kanji CSV
 const MANUAL_RU = {
@@ -82,13 +95,26 @@ function parseKanjiVgXml(xml) {
   return map;
 }
 
+function extractTarFirstJson(tgzBuffer) {
+  const tarBuf = zlib.gunzipSync(tgzBuffer);
+  const sizeOctal = tarBuf.subarray(124, 136).toString('utf8').replace(/\0.*$/, '').trim();
+  const fileSize = parseInt(sizeOctal, 8);
+  const jsonText = tarBuf.subarray(512, 512 + fileSize).toString('utf8');
+  return JSON.parse(jsonText);
+}
+
 async function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
 
-  console.log('Fetching Joyou kanji metadata...');
-  const jouyouResp = await fetch(JOUYOU_URL);
-  if (!jouyouResp.ok) throw new Error(`Failed to fetch kanji-jouyou.json: ${jouyouResp.status}`);
-  const jouyou = await jouyouResp.json();
+  console.log('Fetching official EDRDG KANJIDIC2 dataset...');
+  const kdicResp = await fetch(KANJIDIC2_TGZ_URL);
+  if (!kdicResp.ok) throw new Error(`Failed to fetch KANJIDIC2: ${kdicResp.status}`);
+  const kdic = extractTarFirstJson(Buffer.from(await kdicResp.arrayBuffer()));
+
+  console.log('Fetching JLPT N3/N2 split reference hints...');
+  const hintResp = await fetch(JLPT_SPLIT_HINT_URL);
+  if (!hintResp.ok) throw new Error(`Failed to fetch split hints: ${hintResp.status}`);
+  const splitHints = await hintResp.json();
 
   console.log('Fetching Russian kanji meanings CSV...');
   const csvResp = await fetch(RU_CSV_URL);
@@ -117,6 +143,36 @@ async function main() {
   const kvgMap = parseKanjiVgXml(xmlText);
   console.log(`Parsed ${kvgMap.size} KanjiVG entries.`);
 
+  const joyoChars = kdic.characters.filter(
+    (ch) => ch.misc?.grade >= 1 && ch.misc?.grade <= 8
+  );
+
+  // Split the 739 official JEES 2級 kanji into N3 (370) and N2 (369)
+  const jees2Chars = joyoChars
+    .filter((ch) => ch.misc?.jlptLevel === 2)
+    .map((ch) => {
+      const k = LITERAL_NORMALIZE[ch.literal] || ch.literal;
+      const hint = splitHints[k]?.jlpt_new ?? null;
+      return {
+        k,
+        isHintN3OrLower: hint !== null && hint >= 3 ? 0 : 1,
+        g: ch.misc.grade,
+        f: ch.misc.frequency ?? 99999,
+        cp: k.codePointAt(0),
+      };
+    })
+    .sort((a, b) => {
+      if (a.isHintN3OrLower !== b.isHintN3OrLower) return a.isHintN3OrLower - b.isHintN3OrLower;
+      if (a.g !== b.g) return a.g - b.g;
+      if (a.f !== b.f) return a.f - b.f;
+      return a.cp - b.cp;
+    });
+
+  const jees2ToModern = new Map();
+  jees2Chars.forEach((item, idx) => {
+    jees2ToModern.set(item.k, idx < 370 ? 3 : 2);
+  });
+
   const entries = [];
   const strokesByGrade = {
     1: {},
@@ -128,10 +184,12 @@ async function main() {
     8: {},
   };
 
-  let missingRu = [];
-  let missingStrokes = [];
+  const missingRu = [];
+  const missingStrokes = [];
 
-  for (const [k, info] of Object.entries(jouyou)) {
+  for (const ch of joyoChars) {
+    const rawLit = ch.literal;
+    const k = LITERAL_NORMALIZE[rawLit] || rawLit;
     const cp = k.codePointAt(0);
     const hex = cp.toString(16).padStart(5, '0');
 
@@ -150,23 +208,42 @@ async function main() {
       strokes = [];
     }
 
-    let ru = ruMap.get(k) || MANUAL_RU[k];
+    const group0 = ch.readingMeaning?.groups?.[0];
+    const en = (group0?.meanings || [])
+      .filter((m) => m.lang === 'en')
+      .map((m) => m.value);
+    const on = (group0?.readings || [])
+      .filter((r) => r.type === 'ja_on')
+      .map((r) => r.value);
+    const kun = (group0?.readings || [])
+      .filter((r) => r.type === 'ja_kun')
+      .map((r) => r.value);
+
+    let ru = ruMap.get(k) || ruMap.get(rawLit) || MANUAL_RU[k];
     if (!ru || ru.length === 0) {
       missingRu.push(k);
-      ru = info.meanings || [];
+      ru = en;
     }
 
-    const grade = info.grade;
+    // Official JEES -> Modern JLPT mapping
+    const jeesLevel = ch.misc?.jlptLevel ?? null;
+    let modernJlpt = null;
+    if (jeesLevel === 4) modernJlpt = 5;
+    else if (jeesLevel === 3) modernJlpt = 4;
+    else if (jeesLevel === 2) modernJlpt = jees2ToModern.get(k) ?? 2;
+    else if (jeesLevel === 1) modernJlpt = 1;
+
+    const grade = ch.misc.grade;
     const entry = {
       k,
       g: grade,
-      j: info.jlpt_new ?? null,
-      s: strokes.length > 0 ? strokes.length : info.strokes,
-      f: info.freq ?? null,
+      j: modernJlpt,
+      s: strokes.length > 0 ? strokes.length : ch.misc.strokeCounts?.[0] || 1,
+      f: ch.misc.frequency ?? null,
       ru,
-      en: info.meanings || [],
-      on: info.readings_on || [],
-      kun: info.readings_kun || [],
+      en,
+      on,
+      kun,
     };
     entries.push(entry);
 
@@ -184,12 +261,33 @@ async function main() {
     return a.k.codePointAt(0) - b.k.codePointAt(0);
   });
 
-  console.log(`Total entries: ${entries.length}`);
-  console.log(`Missing RU: ${missingRu.length}`, missingRu);
-  console.log(`Missing KanjiVG strokes: ${missingStrokes.length}`, missingStrokes);
+  // Strict verification of official MEXT 2020 & JEES counts
+  const gradeCounts = {};
+  const jlptCounts = {};
+  for (const e of entries) {
+    gradeCounts[e.g] = (gradeCounts[e.g] || 0) + 1;
+    const jk = e.j === null ? 'null' : String(e.j);
+    jlptCounts[jk] = (jlptCounts[jk] || 0) + 1;
+  }
+
+  console.log('Total Joyou:', entries.length);
+  console.log('Official MEXT 2020 Grades:', gradeCounts);
+  console.log('Official JEES-anchored JLPT:', jlptCounts);
 
   if (entries.length !== 2136) {
     throw new Error(`Expected 2136 Joyou kanji, got ${entries.length}`);
+  }
+  const expectedGrades = { 1: 80, 2: 160, 3: 200, 4: 202, 5: 193, 6: 191, 8: 1110 };
+  for (const [g, cnt] of Object.entries(expectedGrades)) {
+    if (gradeCounts[g] !== cnt) {
+      throw new Error(`Grade ${g} mismatch: expected ${cnt}, got ${gradeCounts[g]}`);
+    }
+  }
+  const expectedJlpt = { 5: 103, 4: 181, 3: 370, 2: 369, 1: 956, null: 157 };
+  for (const [j, cnt] of Object.entries(expectedJlpt)) {
+    if (jlptCounts[j] !== cnt) {
+      throw new Error(`JLPT ${j} mismatch: expected ${cnt}, got ${jlptCounts[j]}`);
+    }
   }
   if (missingRu.length > 0) {
     throw new Error(`Missing Russian meanings for: ${missingRu.join(', ')}`);
@@ -200,11 +298,10 @@ async function main() {
 
   fs.writeFileSync(path.join(OUT_DIR, 'kanji.json'), JSON.stringify(entries));
   for (const [grade, mapObj] of Object.entries(strokesByGrade)) {
-    const filePath = path.join(OUT_DIR, `strokes-g${grade}.json`);
-    fs.writeFileSync(filePath, JSON.stringify(mapObj));
+    fs.writeFileSync(path.join(OUT_DIR, `strokes-g${grade}.json`), JSON.stringify(mapObj));
   }
 
-  console.log('Successfully generated public/data/kanji.json and strokes-g*.json!');
+  console.log('Successfully generated official MEXT 2020 + JEES dataset!');
 }
 
 main().catch((err) => {
