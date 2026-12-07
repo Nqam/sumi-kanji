@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, CheckCircle2, Cloud, HardDrive, Sparkles, X } from 'lucide-react';
 import type { KanjiEntry, KanjiExample, UserSettings } from '../types/kanji';
-import type { SessionStep, StudySession } from '../lib/sessionBuilder';
+import {
+  buildRemedialStepsForKanji,
+  type SessionStep,
+  type StudySession,
+} from '../lib/sessionBuilder';
 import { loadExamplesForKanjiList, loadStrokesForKanjiList } from '../lib/dataLoader';
 import type { StrokeVerifyResult } from '../lib/strokeMatcher';
 import type { SyncStatusState } from '../lib/syncManager';
@@ -29,6 +33,7 @@ function pickWordExampleForKanji(
 
 interface StudySessionScreenProps {
   session: StudySession;
+  allKanji: KanjiEntry[];
   settings: Pick<
     UserSettings,
     | 'showStrokeCountHint'
@@ -45,7 +50,8 @@ interface StudySessionScreenProps {
     kind: 'draw' | 'quiz',
     passed: boolean,
     drawScore?: number,
-    usedHint?: boolean
+    usedHint?: boolean,
+    countsForMastery?: boolean
   ) => void;
   onMarkKnown: (kanjiChar: string) => void;
   onCompleteSession: (countAsLesson: boolean) => Promise<void>;
@@ -56,6 +62,7 @@ interface StudySessionScreenProps {
 
 export function StudySessionScreen({
   session,
+  allKanji,
   settings,
   sync,
   onRecordResult,
@@ -102,7 +109,8 @@ export function StudySessionScreen({
 
     let active = true;
     setLoadingStrokes(true);
-    loadStrokesForKanjiList(session.kanjiList)
+    const preloadKanji = [...session.kanjiList, ...(session.warmupKanjiList ?? [])];
+    loadStrokesForKanjiList(preloadKanji)
       .then((map) => {
         if (active) {
           setStrokesMap(map);
@@ -112,7 +120,7 @@ export function StudySessionScreen({
       .catch(() => {
         if (active) setLoadingStrokes(false);
       });
-    loadExamplesForKanjiList(session.kanjiList)
+    loadExamplesForKanjiList(preloadKanji)
       .then((map) => {
         if (active) setExamplesMap(map);
       })
@@ -145,13 +153,31 @@ export function StudySessionScreen({
   }, [index, steps.length, onCompleteSession, session.mode, tasksDone]);
 
   const enqueueRetryIfNeeded = (step: SessionStep) => {
-    if (step.isRetry) return;
+    const attempt = step.retryAttempt ?? (step.isRetry ? 1 : 0);
+    if (session.mode === 'lesson') {
+      if (attempt >= 6) return;
+      const followUps = buildRemedialStepsForKanji(step, allKanji);
+      setSteps((prev) => {
+        const next = [...prev];
+        const hasMatchPairsEnd = next[next.length - 1]?.type === 'match_pairs';
+        const maxInsert = hasMatchPairsEnd ? next.length - 1 : next.length;
+        followUps.forEach((fStep, idx) => {
+          const desired = Math.min(maxInsert, index + 2 + idx * 2);
+          next.splice(desired, 0, fStep);
+        });
+        return next;
+      });
+      return;
+    }
+
+    if (attempt >= 4) return;
     setSteps((prev) => {
       const insertAt = Math.min(prev.length, index + 3);
       const retryStep: SessionStep = {
         ...step,
         id: `${step.id}-retry-${Date.now()}`,
         isRetry: true,
+        retryAttempt: attempt + 1,
       };
       return [...prev.slice(0, insertAt), retryStep, ...prev.slice(insertAt)];
     });
@@ -286,7 +312,16 @@ export function StudySessionScreen({
       currentStep.type === 'draw_complete' ||
       currentStep.type === 'draw_flash';
 
-    onRecordResult(currentStep.kanji.k, 'draw', res.passed, res.score, stepUsedHint);
+    const countsForMastery = session.mode === 'review' || Boolean(currentStep.isWarmupReview);
+
+    onRecordResult(
+      currentStep.kanji.k,
+      'draw',
+      res.passed,
+      res.score,
+      stepUsedHint,
+      countsForMastery
+    );
   };
 
   if (finished) {
@@ -546,6 +581,11 @@ export function StudySessionScreen({
       {isKanjiChoice && (
         <div className="session-split">
           <div className="card" style={{ textAlign: 'center', padding: '22px 16px' }}>
+            {currentStep.isRetry && (
+              <div style={{ marginBottom: 6 }}>
+                <span className="pill learning">Закрепление</span>
+              </div>
+            )}
             <div className="muted study-card-label" style={{ marginBottom: 8 }}>
               {currentStep.type === 'choice_meaning_to_kanji'
                 ? 'Выберите иероглиф по значению'
@@ -783,6 +823,13 @@ export function StudySessionScreen({
       {isStandardDraw && (
         <div className="session-split">
           <div className="card" style={{ textAlign: 'center', padding: '14px 16px' }}>
+            {(currentStep.isWarmupReview || currentStep.isRetry) && (
+              <div style={{ marginBottom: 6 }}>
+                <span className={`pill ${currentStep.isWarmupReview ? 'learning' : ''}`}>
+                  {currentStep.isWarmupReview ? 'Повторение из прошлых уроков' : 'Закрепление'}
+                </span>
+              </div>
+            )}
             <div className="muted study-card-label">
               {currentStep.type === 'draw_guided'
                 ? 'Нарисуйте иероглиф (подсказка доступна)'

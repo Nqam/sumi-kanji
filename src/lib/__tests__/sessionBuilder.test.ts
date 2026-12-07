@@ -3,6 +3,7 @@ import type { KanjiEntry, KanjiProgress } from '../../types/kanji';
 import {
   buildLessonSession,
   buildReadingQuestion,
+  buildRemedialStepsForKanji,
   buildReviewSession,
   pickSimilarKanji,
 } from '../sessionBuilder';
@@ -30,19 +31,23 @@ function makeProg(status: KanjiProgress['status']): KanjiProgress {
 }
 
 describe('sessionBuilder', () => {
-  it('skips known kanji in regular lesson mode and alternates choice/draw', () => {
+  it('skips known, mastered, and learning kanji when new kanji exist, and prepends warmup review', () => {
     const progress: Record<string, KanjiProgress> = {
       '一': makeProg('known'),
       '二': makeProg('mastered'),
+      '三': makeProg('learning'),
     };
-    const session = buildLessonSession('1 класс', SAMPLE_KANJI, SAMPLE_KANJI, progress, 3);
+    const session = buildLessonSession('1 класс', SAMPLE_KANJI, SAMPLE_KANJI, progress, 2);
     const chars = session.kanjiList.map((k) => k.k);
-    expect(chars).not.toContain('一');
-    expect(chars).not.toContain('二');
-    expect(chars).toEqual(['三', '日', '月']);
+    expect(chars).toEqual(['日', '月']);
+    expect(session.warmupKanjiList?.map((k) => k.k).sort()).toEqual(['二', '三'].sort());
+    expect(session.steps[0].isWarmupReview).toBe(true);
+    expect(session.steps[0].type).toBe('draw_recall');
 
-    // Verify practice steps after intros (before optional match_pairs finale) alternate between choice and draw
-    const practice = session.steps.filter((s) => s.type !== 'intro' && s.type !== 'match_pairs');
+    // Verify practice steps after warmup + intros (before optional match_pairs finale) alternate between choice and draw
+    const practice = session.steps.filter(
+      (s) => !s.isWarmupReview && s.type !== 'intro' && s.type !== 'match_pairs'
+    );
     for (let i = 0; i < practice.length; i++) {
       if (i % 2 === 0) {
         expect(practice[i].type.startsWith('choice_')).toBe(true);
@@ -50,7 +55,6 @@ describe('sessionBuilder', () => {
         expect(practice[i].type.startsWith('draw_')).toBe(true);
       }
     }
-    expect(session.steps[session.steps.length - 1].type).toBe('match_pairs');
   });
 
   it('includes known kanji in random review when reviewIncludeKnown is true', () => {
@@ -184,5 +188,21 @@ describe('sessionBuilder', () => {
       reviewCount: 10,
     });
     expect(fullSession.kanjiList.length).toBe(100);
+  });
+
+  it('generates 3 remedial tasks on initial mistake and retries on missed retries', () => {
+    const firstMistake = buildRemedialStepsForKanji(
+      { id: 'step-1', type: 'draw_recall', kanji: SAMPLE_KANJI[3] },
+      SAMPLE_KANJI
+    );
+    expect(firstMistake.length).toBe(3);
+    expect(firstMistake.every((s) => s.isRetry && s.retryAttempt === 1 && s.kanji.k === '日')).toBe(
+      true
+    );
+
+    const missedRetry = buildRemedialStepsForKanji(firstMistake[0], SAMPLE_KANJI);
+    expect(missedRetry.length).toBe(1);
+    expect(missedRetry[0].isRetry).toBe(true);
+    expect(missedRetry[0].retryAttempt).toBe(2);
   });
 });

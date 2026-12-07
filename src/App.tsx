@@ -284,7 +284,8 @@ export function App() {
       kind: 'draw' | 'quiz',
       passed: boolean,
       drawScore = 0,
-      usedHint = false
+      usedHint = false,
+      countsForMastery = true
     ) => {
       const next = recordTaskOutcome(
         payloadRef.current,
@@ -292,7 +293,8 @@ export function App() {
         kind,
         passed,
         drawScore,
-        usedHint
+        usedHint,
+        countsForMastery
       );
       payloadRef.current = next;
       setPayload(next);
@@ -486,6 +488,7 @@ export function App() {
         <PhoneLandscapeLock />
         <StudySessionScreen
           session={activeSession}
+          allKanji={allKanji}
           settings={payload.settings}
           sync={sync}
           onRecordResult={handleRecordTask}

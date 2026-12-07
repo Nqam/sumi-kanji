@@ -28,12 +28,17 @@ export interface SessionStep {
   matchKanjiList?: KanjiEntry[];
   /** Whether this step is a retry of a previously missed step */
   isRetry?: boolean;
+  /** Whether this step is a warmup review of kanji from previous lessons */
+  isWarmupReview?: boolean;
+  /** Retry attempt counter for adaptive mistake drilling */
+  retryAttempt?: number;
 }
 
 export interface StudySession {
   mode: 'lesson' | 'review';
   title: string;
   kanjiList: KanjiEntry[];
+  warmupKanjiList?: KanjiEntry[];
   steps: SessionStep[];
 }
 
@@ -227,7 +232,9 @@ function makeChoiceStep(
 
 /**
  * Build a Kanji Study-style alternating lesson session for a group.
- * Skips `'known'` and `'mastered'` kanji unless all kanji in the group are already completed.
+ * Always advances to unseen `'new'` kanji (never re-teaching previous lessons),
+ * prepends 2-3 random previously studied kanji for handwritten warmup review,
+ * and falls back safely if all kanji in the group are already studied.
  */
 export function buildLessonSession(
   groupTitle: string,
@@ -260,26 +267,61 @@ export function buildLessonSession(
     lessonIncludeMatchPairs: lessonPrefs?.lessonIncludeMatchPairs ?? true,
   };
 
-  const uncompleted = groupKanji.filter((k) => {
-    const st = progress[k.k]?.status ?? 'new';
-    return st === 'new' || st === 'learning';
-  });
-
-  // Prioritize 'learning' first, then 'new'; if all completed/known, fall back safely so session is never empty
+  const newKanji = groupKanji.filter((k) => (progress[k.k]?.status ?? 'new') === 'new');
+  const learningKanji = groupKanji.filter((k) => progress[k.k]?.status === 'learning');
   const nonKnown = shuffle(groupKanji.filter((k) => progress[k.k]?.status !== 'known'));
+
+  // Advance strictly to unseen 'new' kanji so previous lessons' kanji are never re-taught.
+  // Only fall back to 'learning' / nonKnown / all when no unseen kanji remain in this group.
   const sortedCandidates =
-    uncompleted.length > 0
-      ? [
-          ...uncompleted.filter((k) => progress[k.k]?.status === 'learning'),
-          ...uncompleted.filter((k) => (progress[k.k]?.status ?? 'new') === 'new'),
-        ]
-      : nonKnown.length > 0
-      ? nonKnown
-      : shuffle(groupKanji);
+    newKanji.length > 0
+      ? newKanji
+      : learningKanji.length > 0
+        ? learningKanji
+        : nonKnown.length > 0
+          ? nonKnown
+          : shuffle(groupKanji);
 
   const selected = sortedCandidates.slice(0, Math.max(1, lessonSize));
+  const selectedSet = new Set(selected.map((k) => k.k));
+
+  // Warmup pool: previously studied kanji ('learning' or 'mastered'), never overlapping selected.
+  // Prefer kanji in this group (prioritizing 'learning' first), or from allKanji if starting a new group.
+  const groupPrev = groupKanji.filter((k) => {
+    const st = progress[k.k]?.status;
+    return !selectedSet.has(k.k) && (st === 'learning' || st === 'mastered');
+  });
+  const fallbackPrev =
+    groupPrev.length > 0
+      ? groupPrev
+      : allKanji.filter((k) => {
+          const st = progress[k.k]?.status;
+          return !selectedSet.has(k.k) && (st === 'learning' || st === 'mastered');
+        });
+
+  const prevLearning = shuffle(fallbackPrev.filter((k) => progress[k.k]?.status === 'learning'));
+  const prevMastered = shuffle(fallbackPrev.filter((k) => progress[k.k]?.status === 'mastered'));
+  const prevPool = [...prevLearning, ...prevMastered];
+  const warmupCount =
+    prevPool.length >= 3
+      ? Math.random() < 0.5
+        ? 2
+        : 3
+      : prevPool.length;
+  const warmupKanjiList = prevPool.slice(0, warmupCount);
+
   const steps: SessionStep[] = [];
   let seq = 0;
+
+  // 0. Warmup handwritten recall from previous lessons
+  for (const wKanji of warmupKanjiList) {
+    steps.push({
+      id: `warmup-${seq++}`,
+      type: 'draw_recall',
+      kanji: wKanji,
+      isWarmupReview: true,
+    });
+  }
 
   // 1. Intro cards for each kanji in the lesson
   for (const kanji of selected) {
@@ -358,8 +400,101 @@ export function buildLessonSession(
     mode: 'lesson',
     title: groupTitle,
     kanjiList: selected,
+    warmupKanjiList,
     steps,
   };
+}
+
+/**
+ * Generate 2-3 varied reinforcement steps on a first mistake during a lesson,
+ * or a fresh retry step when an existing retry is missed, until the user passes.
+ */
+export function buildRemedialStepsForKanji(
+  failedStep: SessionStep,
+  allKanji: KanjiEntry[]
+): SessionStep[] {
+  const kanji = failedStep.kanji;
+  const nonce = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+
+  if (failedStep.isRetry) {
+    const nextAttempt = (failedStep.retryAttempt ?? 1) + 1;
+    if (failedStep.type.startsWith('choice_')) {
+      const rebuilt = makeChoiceStep(
+        `${failedStep.id}-r${nextAttempt}-${nonce}`,
+        failedStep.type as
+          | 'choice_meaning_to_kanji'
+          | 'choice_kanji_to_meaning'
+          | 'choice_word_gap'
+          | 'choice_reading'
+          | 'choice_stroke_order',
+        kanji,
+        allKanji
+      );
+      return [{ ...rebuilt, isRetry: true, retryAttempt: nextAttempt }];
+    }
+    return [
+      {
+        ...failedStep,
+        id: `${failedStep.id}-r${nextAttempt}-${nonce}`,
+        isRetry: true,
+        retryAttempt: nextAttempt,
+      },
+    ];
+  }
+
+  const isDrawFailure = failedStep.type.startsWith('draw_');
+  if (isDrawFailure) {
+    const step1 = makeChoiceStep(
+      `rem-${nonce}-1`,
+      'choice_meaning_to_kanji',
+      kanji,
+      allKanji
+    );
+    const step2: SessionStep = {
+      id: `rem-${nonce}-2`,
+      type: kanji.s >= 2 ? 'draw_step_by_step' : 'draw_guided',
+      kanji,
+      isRetry: true,
+      retryAttempt: 1,
+    };
+    const step3: SessionStep = {
+      id: `rem-${nonce}-3`,
+      type: 'draw_recall',
+      kanji,
+      isRetry: true,
+      retryAttempt: 1,
+    };
+    return [
+      { ...step1, isRetry: true, retryAttempt: 1 },
+      step2,
+      step3,
+    ];
+  }
+
+  const altChoiceType =
+    failedStep.type === 'choice_meaning_to_kanji'
+      ? 'choice_kanji_to_meaning'
+      : 'choice_meaning_to_kanji';
+  const step1 = makeChoiceStep(`rem-${nonce}-1`, altChoiceType, kanji, allKanji);
+  const readingQ = buildReadingQuestion(kanji, allKanji);
+  const step2 = makeChoiceStep(
+    `rem-${nonce}-2`,
+    readingQ ? 'choice_reading' : 'choice_word_gap',
+    kanji,
+    allKanji
+  );
+  const step3: SessionStep = {
+    id: `rem-${nonce}-3`,
+    type: 'draw_recall',
+    kanji,
+    isRetry: true,
+    retryAttempt: 1,
+  };
+  return [
+    { ...step1, isRetry: true, retryAttempt: 1 },
+    { ...step2, isRetry: true, retryAttempt: 1 },
+    step3,
+  ];
 }
 
 /**
@@ -425,17 +560,14 @@ export function buildReviewSession(
     'choice_reading',
     'choice_stroke_order',
   ];
-  const reviewDraws: Array<'draw_recall' | 'draw_complete' | 'draw_flash' | 'draw_in_word'> = [
+  const reviewDraws: Array<'draw_recall' | 'draw_in_word'> = [
     'draw_recall',
-    'draw_complete',
-    'draw_flash',
     'draw_in_word',
   ];
 
   selected.forEach((kanji, idx) => {
     const pickDrawType = (dIdx: number): SessionStepType => {
-      const t = reviewDraws[dIdx % reviewDraws.length];
-      return t === 'draw_complete' && kanji.s < 3 ? 'draw_recall' : t;
+      return reviewDraws[dIdx % reviewDraws.length];
     };
 
     if (settings.reviewExerciseMode === 'draw') {
