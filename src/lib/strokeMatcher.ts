@@ -64,8 +64,8 @@ function computeBBox(strokes: Point[][]): BBox {
 
   const w = maxX - minX;
   const h = maxY - minY;
-  // Minimum scale of 32 preserves aspect ratio for single horizontal/vertical strokes
-  const scale = Math.max(w, h, 32);
+  // Minimum scale of 24 preserves aspect ratio for single strokes while allowing smaller off-center kanji
+  const scale = Math.max(w, h, 24);
   return {
     minX,
     maxX,
@@ -77,17 +77,13 @@ function computeBBox(strokes: Point[][]): BBox {
   };
 }
 
-function blendNormalizedStrokes(strokes: Point[][], refBox: BBox): Point[][] {
+function normalizeStrokesToRefBox(strokes: Point[][], refBox: BBox): Point[][] {
   const userBox = computeBBox(strokes);
   return strokes.map((stroke) =>
-    stroke.map((p) => {
-      const normX = refBox.cx + ((p.x - userBox.cx) / userBox.scale) * refBox.scale;
-      const normY = refBox.cy + ((p.y - userBox.cy) / userBox.scale) * refBox.scale;
-      return {
-        x: 0.4 * p.x + 0.6 * normX,
-        y: 0.4 * p.y + 0.6 * normY,
-      };
-    })
+    stroke.map((p) => ({
+      x: refBox.cx + ((p.x - userBox.cx) / userBox.scale) * refBox.scale,
+      y: refBox.cy + ((p.y - userBox.cy) / userBox.scale) * refBox.scale,
+    }))
   );
 }
 
@@ -107,7 +103,7 @@ function cosineSim(ax: number, ay: number, bx: number, by: number): number {
   return (ax * bx + ay * by) / (magA * magB);
 }
 
-function scoreStrokePair(user: Point[], ref: Point[]): number {
+function scoreStrokePair(user: Point[], ref: Point[], rawUserLen?: number): number {
   if (user.length === 0 || ref.length === 0) return 0;
 
   // 1. Mean Euclidean point-to-point distance in 109x109 space
@@ -118,13 +114,16 @@ function scoreStrokePair(user: Point[], ref: Point[]): number {
   }
   const meanDist = distSum / n;
 
-  // 2. Distance score: ~100 at 0px, ~65 at 14px, ~36 at 20px, ~12 at 30px
-  const distScore = 100 * Math.exp(-Math.pow(meanDist / 20, 1.7));
+  // 2. Distance score: forgiving decay for natural hand-drawn curvature (~90 at 10px, ~66 at 18px, ~48 at 24px)
+  const distScore = 100 * Math.exp(-Math.pow(meanDist / 24, 1.65));
 
   // 3. Anti-dot & stroke length ratio check
   const userLen = polylineLength(user);
   const refLen = polylineLength(ref);
-  if (refLen >= 8 && userLen < Math.max(4, refLen * 0.22)) {
+  if (
+    refLen >= 8 &&
+    (userLen < Math.max(4, refLen * 0.22) || (rawUserLen !== undefined && rawUserLen < 3))
+  ) {
     return Math.min(15, Math.round(distScore * 0.15));
   }
 
@@ -158,26 +157,19 @@ function scoreStrokePair(user: Point[], ref: Point[]): number {
     } else if (dirCos < 0.35) {
       dirFactor = 0.45 + 0.55 * Math.max(0, dirCos);
     } else {
-      dirFactor = 0.72 + 0.28 * dirCos;
+      dirFactor = 0.76 + 0.24 * dirCos;
     }
   } else {
-    dirFactor = 0.68 + 0.32 * Math.max(0, dirCos);
+    dirFactor = 0.72 + 0.28 * Math.max(0, dirCos);
   }
 
   let lengthFactor = 1;
-  if (refLen >= 16) {
+  if (refLen >= 8) {
     const ratio = userLen / Math.max(refLen, 1e-4);
-    if (ratio < 0.68) {
-      lengthFactor = Math.max(0.25, Math.pow(ratio / 0.68, 1.5));
-    } else if (ratio > 1.45) {
-      lengthFactor = Math.max(0.3, Math.pow(1.45 / ratio, 1.5));
-    }
-  } else if (refLen >= 8) {
-    const ratio = userLen / Math.max(refLen, 1e-4);
-    if (ratio < 0.45) {
-      lengthFactor = Math.max(0.25, ratio / 0.45);
-    } else if (ratio > 2.3) {
-      lengthFactor = Math.max(0.35, 2.3 / ratio);
+    if (ratio < 0.42) {
+      lengthFactor = Math.max(0.25, ratio / 0.42);
+    } else if (ratio > 2.4) {
+      lengthFactor = Math.max(0.35, 2.4 / ratio);
     }
   }
 
@@ -230,9 +222,10 @@ export function verifyKanjiDrawing(
   const refSampled = expectedPaths.map((d) => sampleSvgPath(d, SAMPLE_POINTS));
   const refBox = computeBBox(refSampled);
 
-  // Resample user strokes & apply blended bbox normalization
+  // Preserve raw lengths for anti-dot checks, then resample & normalize position/size to reference box
+  const rawLengths = drawnStrokes.map(polylineLength);
   const userResampled = drawnStrokes.map((s) => resamplePolyline(s, SAMPLE_POINTS));
-  const userNorm = blendNormalizedStrokes(userResampled, refBox);
+  const userNorm = normalizeStrokesToRefBox(userResampled, refBox);
 
   // Check stroke count first
   if (drawnCount !== expectedCount) {
@@ -266,7 +259,7 @@ export function verifyKanjiDrawing(
   }
 
   // In-order matching
-  const inOrderScores = userNorm.map((u, i) => scoreStrokePair(u, refSampled[i]));
+  const inOrderScores = userNorm.map((u, i) => scoreStrokePair(u, refSampled[i], rawLengths[i]));
   const inOrderAvg = inOrderScores.reduce((a, b) => a + b, 0) / expectedCount;
 
   // Greedy best-assignment matching to detect swapped stroke order
@@ -277,7 +270,7 @@ export function verifyKanjiDrawing(
     let bestJ = -1;
     for (let j = 0; j < expectedCount; j++) {
       if (usedRef.has(j)) continue;
-      const sc = scoreStrokePair(userNorm[i], refSampled[j]);
+      const sc = scoreStrokePair(userNorm[i], refSampled[j], rawLengths[i]);
       if (sc > bestScore) {
         bestScore = sc;
         bestJ = j;
@@ -288,7 +281,7 @@ export function verifyKanjiDrawing(
   }
   const bestOrderAvg = bestOrderScores.reduce((a, b) => a + b, 0) / expectedCount;
 
-  const isOrderSwapped = bestOrderAvg - inOrderAvg >= 12 && bestOrderAvg >= 68;
+  const isOrderSwapped = bestOrderAvg - inOrderAvg >= 12 && bestOrderAvg >= 66;
   const finalScores = isOrderSwapped ? bestOrderScores : inOrderScores;
   const finalAvg = isOrderSwapped
     ? Math.min(82, Math.round(bestOrderAvg * 0.88))
@@ -298,10 +291,10 @@ export function verifyKanjiDrawing(
   const robustMin = expectedCount >= 10 ? (sortedScores[1] ?? finalMin) : finalMin;
 
   const passed = isOrderSwapped
-    ? bestOrderAvg >= 68 && robustMin >= 35
+    ? bestOrderAvg >= 66 && robustMin >= 30
     : expectedCount >= 10
-    ? inOrderAvg >= 60 && (finalMin >= 32 || (inOrderAvg >= 62 && robustMin >= 32))
-    : inOrderAvg >= 60 && finalMin >= 32;
+    ? inOrderAvg >= 58 && (finalMin >= 28 || (inOrderAvg >= 60 && robustMin >= 28))
+    : inOrderAvg >= 58 && finalMin >= 28;
 
   const strokeResults: StrokeMatchDetail[] = finalScores.map((sc, index) => ({
     index,

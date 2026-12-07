@@ -205,6 +205,54 @@ describe('strokeMatcher', () => {
     }
   });
 
+  it('accepts off-center corner and loose human handwriting across all 2136 kanji', () => {
+    const dataDir = path.resolve(__dirname, '../../../public/data');
+    const entries = JSON.parse(
+      fs.readFileSync(path.join(dataDir, 'kanji.json'), 'utf8')
+    ) as KanjiEntry[];
+    const chunks: Record<number, Record<string, string[]>> = {};
+    for (const g of [1, 2, 3, 4, 5, 6, 8]) {
+      chunks[g] = JSON.parse(
+        fs.readFileSync(path.join(dataDir, `strokes-g${g}.json`), 'utf8')
+      );
+    }
+
+    let cornerPass = 0;
+    let corner85 = 0;
+    let loosePass = 0;
+
+    for (const e of entries) {
+      const paths = chunks[e.g][e.k];
+      const sampled = paths.map((d) => sampleSvgPath(d, 24));
+
+      // Small off-center corner drawing (0.48x at bottom-right +48,+46)
+      const corner = sampled.map((s, si) =>
+        s.map((p, pi) => ({
+          x: p.x * 0.48 + 48 + Math.sin(pi * 0.4 + si) * 1.8,
+          y: p.y * 0.48 + 46 + Math.cos(pi * 0.4 + si) * 1.8,
+        }))
+      );
+      const rCorner = verifyKanjiDrawing(corner, paths);
+      if (rCorner.passed) cornerPass++;
+      if (rCorner.passed && rCorner.score >= 85) corner85++;
+
+      // Loose off-center human drawing with per-stroke drift & aspect drift
+      const loose = sampled.map((s, si) => {
+        const dx = Math.sin(si * 2.3) * 3.5;
+        const dy = Math.cos(si * 1.9) * 3.5;
+        return s.map((p, pi) => ({
+          x: 10 + p.x * 0.68 + dx + Math.sin(pi * 0.5 + si) * 2.5,
+          y: 22 + p.y * 0.8 + dy + Math.cos(pi * 0.45 + si) * 2.5,
+        }));
+      });
+      if (verifyKanjiDrawing(loose, paths).passed) loosePass++;
+    }
+
+    expect(cornerPass / entries.length).toBeGreaterThanOrEqual(0.99);
+    expect(corner85 / entries.length).toBeGreaterThanOrEqual(0.95);
+    expect(loosePass / entries.length).toBeGreaterThanOrEqual(0.99);
+  });
+
   it('verifies single strokes and rejects reversed or misplaced strokes', () => {
     const path = KANJI_NI[1];
     const sampled = sampleSvgPath(path, 24);
