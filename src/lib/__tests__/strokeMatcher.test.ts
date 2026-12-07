@@ -111,6 +111,100 @@ describe('strokeMatcher', () => {
     expect(dotFalsePositives).toBe(0);
   });
 
+  it('maintains high recognition quality across 2136 kanji under natural/thumb draws while blocking unfair mastery', () => {
+    const dataDir = path.resolve(__dirname, '../../../public/data');
+    const entries = JSON.parse(
+      fs.readFileSync(path.join(dataDir, 'kanji.json'), 'utf8')
+    ) as KanjiEntry[];
+    const chunks: Record<number, Record<string, string[]>> = {};
+    for (const g of [1, 2, 3, 4, 5, 6, 8]) {
+      chunks[g] = JSON.parse(
+        fs.readFileSync(path.join(dataDir, `strokes-g${g}.json`), 'utf8')
+      );
+    }
+
+    let naturalPass = 0;
+    let natural85 = 0;
+    let thumbPass = 0;
+    let thumb85 = 0;
+    let reversedFalsePass = 0;
+    let swappedOver85 = 0;
+
+    for (const e of entries) {
+      const paths = chunks[e.g][e.k];
+      const sampled = paths.map((d) => sampleSvgPath(d, 24));
+
+      // Natural finger drawing: 0.88x scale, slight shift, +-2.5px wobble
+      const natural = sampled.map((s, si) =>
+        s.map((p, pi) => ({
+          x: p.x * 0.88 + 6 + Math.sin(pi * 0.4 + si * 1.7) * 2.5,
+          y: p.y * 0.88 + 4 + Math.cos(pi * 0.35 + si * 2.1) * 2.5,
+        }))
+      );
+      const rNat = verifyKanjiDrawing(natural, paths);
+      if (rNat.passed) naturalPass++;
+      if (rNat.passed && rNat.score >= 85) natural85++;
+
+      // Small shifted thumb draw: 0.70x scale, (+18, +14), +-2px wobble
+      const thumb = sampled.map((s, si) =>
+        s.map((p, pi) => ({
+          x: p.x * 0.7 + 18 + Math.sin(pi * 0.3 + si) * 2.0,
+          y: p.y * 0.7 + 14 + Math.cos(pi * 0.3 + si) * 2.0,
+        }))
+      );
+      const rThumb = verifyKanjiDrawing(thumb, paths);
+      if (rThumb.passed) thumbPass++;
+      if (rThumb.passed && rThumb.score >= 85) thumb85++;
+
+      // Reversed direction on all strokes
+      const reversed = sampled.map((s) => [...s].reverse());
+      if (verifyKanjiDrawing(reversed, paths).passed) reversedFalsePass++;
+
+      // Swapped first & last strokes: must never award 85%+ mastery
+      if (sampled.length >= 2) {
+        const swapped = [...sampled];
+        [swapped[0], swapped[swapped.length - 1]] = [swapped[swapped.length - 1], swapped[0]];
+        const rSwapped = verifyKanjiDrawing(swapped, paths);
+        if (rSwapped.orderMismatch && rSwapped.score >= 85) swappedOver85++;
+      }
+    }
+
+    expect(naturalPass).toBe(entries.length);
+    expect(natural85 / entries.length).toBeGreaterThanOrEqual(0.99);
+    expect(thumbPass / entries.length).toBeGreaterThanOrEqual(0.99);
+    expect(thumb85 / entries.length).toBeGreaterThanOrEqual(0.98);
+    expect(reversedFalsePass).toBe(0);
+    expect(swappedOver85).toBe(0);
+
+    // Confusable same-stroke-count pairs must either fail or stay strictly below 85% mastery
+    const map = new Map<string, string[]>();
+    for (const e of entries) map.set(e.k, chunks[e.g][e.k]);
+    const mustFail: Array<[string, string]> = [
+      ['人', '八'],
+      ['人', '入'],
+      ['十', '二'],
+      ['大', '山'],
+      ['大', '川'],
+      ['日', '月'],
+      ['日', '木'],
+      ['日', '火'],
+      ['日', '中'],
+      ['白', '目'],
+    ];
+    for (const [a, b] of mustFail) {
+      const drawn = map.get(a)!.map((d) => sampleSvgPath(d, 24));
+      expect(verifyKanjiDrawing(drawn, map.get(b)!).passed).toBe(false);
+    }
+
+    for (const [a, b] of [
+      ['右', '左'],
+      ['田', '由'],
+    ] as const) {
+      const drawn = map.get(a)!.map((d) => sampleSvgPath(d, 24));
+      expect(verifyKanjiDrawing(drawn, map.get(b)!).score).toBeLessThan(75);
+    }
+  });
+
   it('verifies single strokes and rejects reversed or misplaced strokes', () => {
     const path = KANJI_NI[1];
     const sampled = sampleSvgPath(path, 24);

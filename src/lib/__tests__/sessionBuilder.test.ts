@@ -205,4 +205,27 @@ describe('sessionBuilder', () => {
     expect(missedRetry[0].isRetry).toBe(true);
     expect(missedRetry[0].retryAttempt).toBe(2);
   });
+
+  it('grants countsForMastery on fallback learning lessons but not on initial new-kanji lessons', () => {
+    const newSession = buildLessonSession('1 класс', SAMPLE_KANJI, SAMPLE_KANJI, {}, 2);
+    expect(
+      newSession.steps.filter((s) => !s.isWarmupReview && s.countsForMastery).length
+    ).toBe(0);
+
+    const allLearning: Record<string, KanjiProgress> = {
+      '一': makeProg('learning'),
+      '二': makeProg('learning'),
+      '三': makeProg('learning'),
+      '日': makeProg('learning'),
+      '月': makeProg('learning'),
+    };
+    const fallbackSession = buildLessonSession('1 класс', SAMPLE_KANJI, SAMPLE_KANJI, allLearning, 2);
+    const eligibleDraws = fallbackSession.steps.filter(
+      (s) => !s.isWarmupReview && s.countsForMastery
+    );
+    expect(eligibleDraws.length).toBeGreaterThan(0);
+    expect(
+      eligibleDraws.every((s) => s.type === 'draw_recall' || s.type === 'draw_in_word')
+    ).toBe(true);
+  });
 });

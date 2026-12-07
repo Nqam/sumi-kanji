@@ -212,6 +212,9 @@ export function KanjiCanvas({
   };
 
   const handleClear = () => {
+    if (result !== null) {
+      hintUsedRef.current = true;
+    }
     strokesRef.current = [];
     currentStrokeRef.current = null;
     setStrokeCount(0);

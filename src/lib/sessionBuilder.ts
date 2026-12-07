@@ -32,6 +32,8 @@ export interface SessionStep {
   isWarmupReview?: boolean;
   /** Retry attempt counter for adaptive mistake drilling */
   retryAttempt?: number;
+  /** Whether this step is eligible to award +1 mastery credit */
+  countsForMastery?: boolean;
 }
 
 export interface StudySession {
@@ -270,6 +272,7 @@ export function buildLessonSession(
   const newKanji = groupKanji.filter((k) => (progress[k.k]?.status ?? 'new') === 'new');
   const learningKanji = groupKanji.filter((k) => progress[k.k]?.status === 'learning');
   const nonKnown = shuffle(groupKanji.filter((k) => progress[k.k]?.status !== 'known'));
+  const isFallbackLearning = newKanji.length === 0 && learningKanji.length > 0;
 
   // Advance strictly to unseen 'new' kanji so previous lessons' kanji are never re-taught.
   // Only fall back to 'learning' / nonKnown / all when no unseen kanji remain in this group.
@@ -320,6 +323,7 @@ export function buildLessonSession(
       type: 'draw_recall',
       kanji: wKanji,
       isWarmupReview: true,
+      countsForMastery: true,
     });
   }
 
@@ -366,10 +370,15 @@ export function buildLessonSession(
   const r2DrawPool: Array<
     'draw_complete' | 'draw_flash' | 'draw_in_word' | 'draw_recall'
   > = [];
-  if (prefs.lessonIncludeComplete) r2DrawPool.push('draw_complete');
-  if (prefs.lessonIncludeFlash) r2DrawPool.push('draw_flash');
-  if (prefs.lessonIncludeDrawInWord) r2DrawPool.push('draw_in_word');
-  r2DrawPool.push('draw_recall');
+  if (isFallbackLearning) {
+    if (prefs.lessonIncludeDrawInWord) r2DrawPool.push('draw_in_word');
+    r2DrawPool.push('draw_recall');
+  } else {
+    if (prefs.lessonIncludeComplete) r2DrawPool.push('draw_complete');
+    if (prefs.lessonIncludeFlash) r2DrawPool.push('draw_flash');
+    if (prefs.lessonIncludeDrawInWord) r2DrawPool.push('draw_in_word');
+    r2DrawPool.push('draw_recall');
+  }
 
   round2Order.forEach((kanji, idx) => {
     const choiceType = r2ChoicePool[idx % r2ChoicePool.length];
@@ -383,6 +392,9 @@ export function buildLessonSession(
       id: `step-${seq++}`,
       type: drawType,
       kanji,
+      ...(isFallbackLearning && (drawType === 'draw_recall' || drawType === 'draw_in_word')
+        ? { countsForMastery: true }
+        : {}),
     });
   });
 

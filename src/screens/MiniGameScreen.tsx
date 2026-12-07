@@ -19,7 +19,8 @@ interface MiniGameScreenProps {
     kind: 'draw' | 'quiz',
     passed: boolean,
     drawScore?: number,
-    usedHint?: boolean
+    usedHint?: boolean,
+    countsForMastery?: boolean
   ) => void;
   onRecordBlitzBest: (score: number) => void;
   onSessionFlush?: () => void;
@@ -565,6 +566,7 @@ function BlitzMiniGame({
   const bestRecordedRef = useRef(false);
   const initialBestRef = useRef(blitzBestScore);
   const scoredDrawIdxRef = useRef<Set<number>>(new Set());
+  const masteryCreditedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (mode !== 'draw') return;
@@ -656,7 +658,11 @@ function BlitzMiniGame({
     if (finished || !currentKanji || scoredDrawIdxRef.current.has(qIdx)) return;
     scoredDrawIdxRef.current.add(qIdx);
     setAnswered((a) => a + 1);
-    onRecordResult(currentKanji.k, 'draw', res.passed, res.score, usedHint);
+    const eligibleForMastery = !masteryCreditedRef.current.has(currentKanji.k);
+    if (eligibleForMastery && res.passed && res.score >= 85 && !usedHint) {
+      masteryCreditedRef.current.add(currentKanji.k);
+    }
+    onRecordResult(currentKanji.k, 'draw', res.passed, res.score, usedHint, eligibleForMastery);
     if (res.passed) {
       const nextCombo = combo + 1;
       const mult = getBlitzMultiplier(nextCombo, 'draw');

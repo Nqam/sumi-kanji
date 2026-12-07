@@ -183,7 +183,7 @@ export function ReviewSetupScreen({
           <div className="segmented">
             {(
               [
-                ['random_percent', '10–30% пула'],
+                ['random_percent', '10–30%'],
                 ['learning_only', 'В процессе'],
                 ['full_pool', 'Весь пул'],
               ] as const

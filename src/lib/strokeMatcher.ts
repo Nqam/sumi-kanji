@@ -165,7 +165,14 @@ function scoreStrokePair(user: Point[], ref: Point[]): number {
   }
 
   let lengthFactor = 1;
-  if (refLen >= 8) {
+  if (refLen >= 16) {
+    const ratio = userLen / Math.max(refLen, 1e-4);
+    if (ratio < 0.68) {
+      lengthFactor = Math.max(0.25, Math.pow(ratio / 0.68, 1.5));
+    } else if (ratio > 1.45) {
+      lengthFactor = Math.max(0.3, Math.pow(1.45 / ratio, 1.5));
+    }
+  } else if (refLen >= 8) {
     const ratio = userLen / Math.max(refLen, 1e-4);
     if (ratio < 0.45) {
       lengthFactor = Math.max(0.25, ratio / 0.45);
@@ -283,7 +290,9 @@ export function verifyKanjiDrawing(
 
   const isOrderSwapped = bestOrderAvg - inOrderAvg >= 12 && bestOrderAvg >= 68;
   const finalScores = isOrderSwapped ? bestOrderScores : inOrderScores;
-  const finalAvg = Math.round(isOrderSwapped ? bestOrderAvg : inOrderAvg);
+  const finalAvg = isOrderSwapped
+    ? Math.min(82, Math.round(bestOrderAvg * 0.88))
+    : Math.round(inOrderAvg);
   const sortedScores = [...finalScores].sort((a, b) => a - b);
   const finalMin = sortedScores[0] ?? 0;
   const robustMin = expectedCount >= 10 ? (sortedScores[1] ?? finalMin) : finalMin;

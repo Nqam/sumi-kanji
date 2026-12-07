@@ -88,8 +88,9 @@ export function StudySessionScreen({
   const [drawScores, setDrawScores] = useState<number[]>([]);
   const [finished, setFinished] = useState(false);
 
-  // Prevent "Ещё раз" re-checks on the same step from inflating stats or status
+  // Prevent "Ещё раз" re-checks or multiple steps from awarding >1 mastery credit per kanji per session
   const scoredStepIdsRef = useRef<Set<string>>(new Set());
+  const masteryCreditedRef = useRef<Set<string>>(new Set());
   const autoAdvanceTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -102,6 +103,7 @@ export function StudySessionScreen({
     setDrawScores([]);
     setFinished(false);
     scoredStepIdsRef.current.clear();
+    masteryCreditedRef.current.clear();
     if (autoAdvanceTimerRef.current !== null) {
       window.clearTimeout(autoAdvanceTimerRef.current);
       autoAdvanceTimerRef.current = null;
@@ -160,10 +162,12 @@ export function StudySessionScreen({
       setSteps((prev) => {
         const next = [...prev];
         const hasMatchPairsEnd = next[next.length - 1]?.type === 'match_pairs';
-        const maxInsert = hasMatchPairsEnd ? next.length - 1 : next.length;
-        followUps.forEach((fStep, idx) => {
-          const desired = Math.min(maxInsert, index + 2 + idx * 2);
-          next.splice(desired, 0, fStep);
+        let cursor = index + 2;
+        followUps.forEach((fStep) => {
+          const currentMaxInsert = hasMatchPairsEnd ? next.length - 1 : next.length;
+          const pos = Math.min(currentMaxInsert, cursor);
+          next.splice(pos, 0, fStep);
+          cursor = pos + 2;
         });
         return next;
       });
@@ -312,7 +316,16 @@ export function StudySessionScreen({
       currentStep.type === 'draw_complete' ||
       currentStep.type === 'draw_flash';
 
-    const countsForMastery = session.mode === 'review' || Boolean(currentStep.isWarmupReview);
+    const eligibleForMastery =
+      !currentStep.isRetry &&
+      !masteryCreditedRef.current.has(currentStep.kanji.k) &&
+      (session.mode === 'review' ||
+        Boolean(currentStep.isWarmupReview) ||
+        Boolean(currentStep.countsForMastery));
+
+    if (eligibleForMastery && res.passed && res.score >= 85 && !stepUsedHint) {
+      masteryCreditedRef.current.add(currentStep.kanji.k);
+    }
 
     onRecordResult(
       currentStep.kanji.k,
@@ -320,7 +333,7 @@ export function StudySessionScreen({
       res.passed,
       res.score,
       stepUsedHint,
-      countsForMastery
+      eligibleForMastery
     );
   };
 
