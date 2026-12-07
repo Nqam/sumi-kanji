@@ -161,7 +161,7 @@ export function KanjiDetailModal({
             </div>
             {!isKnown && (
               <div className="small muted">
-                Без подсказок 90%+: <strong>{Math.min(3, progress.masteryDraws ?? 0)}/3</strong>
+                Без подсказок 85%+: <strong>{Math.min(3, progress.masteryDraws ?? 0)}/3</strong>
               </div>
             )}
           </div>

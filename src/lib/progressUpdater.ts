@@ -87,7 +87,7 @@ export function recordTaskOutcome(
   const nextStreak = passed ? prev.streak + 1 : 0;
   const prevMasteryDraws = prev.masteryDraws ?? 0;
   const qualifiesForMastery =
-    countsForMastery && kind === 'draw' && passed && drawScore >= 90 && !usedHint;
+    countsForMastery && kind === 'draw' && passed && drawScore >= 85 && !usedHint;
   const nextMasteryDraws = qualifiesForMastery ? prevMasteryDraws + 1 : prevMasteryDraws;
 
   let nextStatus: KanjiStatus = prev.status;

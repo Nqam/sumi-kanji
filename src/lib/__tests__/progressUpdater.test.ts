@@ -3,24 +3,24 @@ import { createEmptyBackup } from '../../types/kanji';
 import { recordTaskOutcome } from '../progressUpdater';
 
 describe('progressUpdater mastery rule', () => {
-  it('promotes kanji to mastered only after 3 unassisted draws at 90%+', () => {
+  it('promotes kanji to mastered only after 3 unassisted draws at 85%+', () => {
     let payload = createEmptyBackup(1000);
 
-    // Quiz or <90% or hinted draws or initial lesson (countsForMastery=false) keep status at 'learning'
+    // Quiz or <85% or hinted draws or initial lesson (countsForMastery=false) keep status at 'learning'
     payload = recordTaskOutcome(payload, '日', 'quiz', true, 0, false, true);
-    payload = recordTaskOutcome(payload, '日', 'draw', true, 85, false, true);
+    payload = recordTaskOutcome(payload, '日', 'draw', true, 84, false, true);
     payload = recordTaskOutcome(payload, '日', 'draw', true, 95, true, true);
     payload = recordTaskOutcome(payload, '日', 'draw', true, 98, false, false);
     expect(payload.progress['日'].status).toBe('learning');
     expect(payload.progress['日'].masteryDraws).toBe(0);
 
-    // 1st and 2nd unassisted 90%+ draws with countsForMastery=true keep status at 'learning'
-    payload = recordTaskOutcome(payload, '日', 'draw', true, 90, false, true);
-    payload = recordTaskOutcome(payload, '日', 'draw', true, 94, false, true);
+    // 1st and 2nd unassisted 85%+ draws with countsForMastery=true keep status at 'learning'
+    payload = recordTaskOutcome(payload, '日', 'draw', true, 85, false, true);
+    payload = recordTaskOutcome(payload, '日', 'draw', true, 88, false, true);
     expect(payload.progress['日'].status).toBe('learning');
     expect(payload.progress['日'].masteryDraws).toBe(2);
 
-    // 3rd unassisted 90%+ draw promotes to 'mastered'
+    // 3rd unassisted 85%+ draw promotes to 'mastered'
     payload = recordTaskOutcome(payload, '日', 'draw', true, 92, false, true);
     expect(payload.progress['日'].status).toBe('mastered');
     expect(payload.progress['日'].masteryDraws).toBe(3);
