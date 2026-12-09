@@ -714,7 +714,11 @@ export function StudySessionScreen({
         <div className="session-split">
           <div className="card" style={{ textAlign: 'center', padding: '22px 16px' }}>
             <div className="muted study-card-label" style={{ marginBottom: 8 }}>
-              Угадайте чтение иероглифа
+              {currentStep.readingKind === 'on'
+                ? 'Угадайте онное чтение иероглифа'
+                : currentStep.readingKind === 'kun'
+                  ? 'Угадайте кунное чтение иероглифа'
+                  : 'Угадайте чтение иероглифа'}
             </div>
             <div className="jp study-card-kanji">
               {kanji.k}

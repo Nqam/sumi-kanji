@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Award, CheckCircle2, Flame, PenTool, Target } from 'lucide-react';
 import type { GlobalStats, KanjiEntry, KanjiProgress, SortMode } from '../types/kanji';
 import { computeGroupProgress, getGroupsForMode } from '../lib/groups';
@@ -12,7 +11,6 @@ interface StatsScreenProps {
 }
 
 export function StatsScreen({ allKanji, progress, stats, sortMode }: StatsScreenProps) {
-  const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
   const overall = computeGroupProgress(allKanji, progress);
   const groups = getGroupsForMode(sortMode);
 
@@ -24,46 +22,20 @@ export function StatsScreen({ allKanji, progress, stats, sortMode }: StatsScreen
   const quizAcc =
     stats.quizAttempts > 0 ? Math.round((stats.quizSuccess / stats.quizAttempts) * 100) : 0;
 
-  // Fallback per-day counts from KanjiProgress.lastReviewed for backups created before v1.1.0
-  const reviewedByDay = new Map<string, number>();
-  for (const prog of Object.values(progress)) {
-    if (prog.lastReviewed > 0) {
-      const k = getLocalDateKey(prog.lastReviewed);
-      reviewedByDay.set(k, (reviewedByDay.get(k) ?? 0) + 1);
-    }
-  }
-
   // Last 14 days activity
-  const days: Array<{
-    key: string;
-    label: string;
-    tasks: number;
-    studied: number;
-    mastered: number;
-  }> = [];
+  const days: Array<{ key: string; label: string; tasks: number }> = [];
   for (let offset = 13; offset >= 0; offset--) {
     const d = new Date();
     d.setDate(d.getDate() - offset);
     const key = getLocalDateKey(d.getTime());
     const entry = stats.daily[key];
-    const tasks = entry?.tasks || 0;
-    const studied =
-      entry?.studiedKanji?.length ??
-      reviewedByDay.get(key) ??
-      (tasks > 0 ? Math.max(1, Math.min(tasks, entry?.lessons ? entry.lessons * 5 : 1)) : 0);
-    const mastered = entry?.masteredKanji?.length ?? 0;
     days.push({
       key,
       label: String(d.getDate()),
-      tasks,
-      studied,
-      mastered,
+      tasks: entry?.tasks || 0,
     });
   }
-  const maxDayStudied = Math.max(1, ...days.map((d) => Math.max(d.studied, d.mastered)));
-  const activeDay =
-    (selectedDayKey ? days.find((d) => d.key === selectedDayKey) : null) ??
-    days[days.length - 1];
+  const maxDayTasks = Math.max(1, ...days.map((d) => d.tasks));
 
   return (
     <div className="tablet-two-col">
@@ -151,40 +123,13 @@ export function StatsScreen({ allKanji, progress, stats, sortMode }: StatsScreen
       </div>
 
       {/* 14-day Activity Chart */}
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div className="row-between">
+      <div className="card">
+        <div className="row-between" style={{ marginBottom: 10 }}>
           <div className="row small muted">
             <Award size={15} color="var(--accent)" />
             <span>Активность за 14 дней</span>
           </div>
           <span className="small muted">Уроков: {stats.totalLessons}</span>
-        </div>
-
-        <div className="row small muted" style={{ gap: 12, fontSize: 11.5 }}>
-          <span className="row" style={{ gap: 5 }}>
-            <span
-              style={{
-                width: 10,
-                height: 10,
-                borderRadius: 3,
-                background: 'var(--accent)',
-                display: 'inline-block',
-              }}
-            />
-            <span>Учил кандзи</span>
-          </span>
-          <span className="row" style={{ gap: 5 }}>
-            <span
-              style={{
-                width: 10,
-                height: 10,
-                borderRadius: 3,
-                background: 'var(--success)',
-                display: 'inline-block',
-              }}
-            />
-            <span>Довёл до «Изучено»</span>
-          </span>
         </div>
 
         <div
@@ -193,105 +138,49 @@ export function StatsScreen({ allKanji, progress, stats, sortMode }: StatsScreen
             gridTemplateColumns: 'repeat(14, 1fr)',
             gap: 4,
             alignItems: 'end',
-            height: 98,
+            height: 92,
           }}
         >
           {days.map((d) => {
-            const studiedVal = Math.max(d.studied, d.mastered);
-            const hStudied =
-              studiedVal > 0 ? Math.max(10, Math.round((studiedVal / maxDayStudied) * 56)) : 4;
-            const hMastered =
-              d.mastered > 0
-                ? Math.max(6, Math.min(hStudied, Math.round((d.mastered / maxDayStudied) * 56)))
-                : 0;
-            const isSelected = activeDay?.key === d.key;
-
+            const h = d.tasks > 0 ? Math.max(10, Math.round((d.tasks / maxDayTasks) * 54)) : 4;
             return (
-              <button
+              <div
                 key={d.key}
-                type="button"
-                onClick={() => setSelectedDayKey(d.key)}
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: 'center',
-                  gap: 3,
-                  padding: 0,
-                  background: 'transparent',
-                  border: 'none',
-                  cursor: 'pointer',
+                  gap: 4,
                 }}
-                title={`${d.key}: учил ${d.studied} кандзи, изучено ${d.mastered}, заданий ${d.tasks}`}
+                title={`${d.key}: ${d.tasks} заданий`}
               >
                 <span
                   style={{
-                    fontSize: 9.5,
-                    fontWeight: 700,
+                    fontSize: 10,
+                    fontWeight: 600,
                     lineHeight: 1.05,
-                    color: d.mastered > 0 ? 'var(--success)' : studiedVal > 0 ? 'var(--ink)' : 'transparent',
+                    color: d.tasks > 0 ? 'var(--ink)' : 'transparent',
                     fontVariantNumeric: 'tabular-nums',
                   }}
                 >
-                  {d.mastered > 0 ? `${d.studied}/${d.mastered}` : studiedVal > 0 ? String(d.studied) : '0'}
+                  {d.tasks}
                 </span>
                 <div
                   style={{
                     width: '100%',
-                    height: hStudied,
+                    height: h,
                     borderRadius: 4,
-                    background: studiedVal > 0 ? 'var(--accent)' : 'var(--surface-muted)',
-                    position: 'relative',
-                    overflow: 'hidden',
-                    outline: isSelected ? '2px solid var(--ink)' : 'none',
-                    outlineOffset: 1,
+                    background: d.tasks > 0 ? 'var(--accent)' : 'var(--surface-muted)',
                     transition: 'height 0.2s ease',
                   }}
-                >
-                  {hMastered > 0 && (
-                    <div
-                      style={{
-                        position: 'absolute',
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        height: hMastered,
-                        background: 'var(--success)',
-                      }}
-                    />
-                  )}
-                </div>
-                <span
-                  style={{ fontSize: 10, fontWeight: isSelected ? 700 : 400 }}
-                  className={isSelected ? undefined : 'muted'}
-                >
+                />
+                <span style={{ fontSize: 10 }} className="muted">
                   {d.label}
                 </span>
-              </button>
+              </div>
             );
           })}
         </div>
-
-        {activeDay && (
-          <div
-            className="small"
-            style={{
-              background: 'var(--surface-muted)',
-              borderRadius: 10,
-              padding: '7px 10px',
-              display: 'flex',
-              justifyContent: 'space-between',
-              gap: 8,
-              flexWrap: 'wrap',
-            }}
-          >
-            <span style={{ fontWeight: 600 }}>{activeDay.key}</span>
-            <span className="muted">
-              Учил: <strong style={{ color: 'var(--ink)' }}>{activeDay.studied}</strong> · Изучено:{' '}
-              <strong style={{ color: 'var(--success)' }}>{activeDay.mastered}</strong> · Заданий:{' '}
-              {activeDay.tasks}
-            </span>
-          </div>
-        )}
       </div>
 
       {/* Per-Group Progress */}

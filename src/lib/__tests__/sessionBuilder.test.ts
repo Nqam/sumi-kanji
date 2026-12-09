@@ -228,4 +228,45 @@ describe('sessionBuilder', () => {
       eligibleDraws.every((s) => s.type === 'draw_recall' || s.type === 'draw_in_word')
     ).toBe(true);
   });
+
+  it('randomizes choice_reading between kun (hiragana) and on (katakana) with matching distractors', () => {
+    const kunQ = buildReadingQuestion(SAMPLE_KANJI[3], SAMPLE_KANJI, 'kun');
+    expect(kunQ).not.toBeNull();
+    expect(kunQ!.readingKind).toBe('kun');
+    expect(kunQ!.correctReading).toBe('ひ');
+    expect(kunQ!.readingOptions.every((opt) => /^[\u3040-\u309f.]+$/.test(opt))).toBe(true);
+
+    const onQ = buildReadingQuestion(SAMPLE_KANJI[3], SAMPLE_KANJI, 'on');
+    expect(onQ).not.toBeNull();
+    expect(onQ!.readingKind).toBe('on');
+    expect(onQ!.correctReading).toBe('ニチ');
+    expect(onQ!.readingOptions.every((opt) => /^[\u30a0-\u30ff.]+$/.test(opt))).toBe(true);
+
+    const kinds = new Set<string>();
+    const targetReadings = new Set([...SAMPLE_KANJI[3].on, ...SAMPLE_KANJI[3].kun]);
+    for (let i = 0; i < 40; i++) {
+      const rq = buildReadingQuestion(SAMPLE_KANJI[3], SAMPLE_KANJI);
+      expect(rq).not.toBeNull();
+      kinds.add(rq!.readingKind);
+      const distractors = rq!.readingOptions.filter((o) => o !== rq!.correctReading);
+      expect(distractors.every((d) => !targetReadings.has(d))).toBe(true);
+    }
+    expect(kinds.has('kun')).toBe(true);
+    expect(kinds.has('on')).toBe(true);
+
+    const onlyOn: KanjiEntry = {
+      k: '肉',
+      g: 2,
+      j: 4,
+      s: 6,
+      f: 50,
+      ru: ['мясо'],
+      en: ['meat'],
+      on: ['ニク'],
+      kun: [],
+    };
+    const fallbackOn = buildReadingQuestion(onlyOn, [...SAMPLE_KANJI, onlyOn]);
+    expect(fallbackOn?.readingKind).toBe('on');
+    expect(fallbackOn?.correctReading).toBe('ニク');
+  });
 });

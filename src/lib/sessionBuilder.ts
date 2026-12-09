@@ -15,6 +15,8 @@ export type SessionStepType =
   | 'draw_recall'
   | 'match_pairs';
 
+export type ReadingKind = 'on' | 'kun';
+
 export interface SessionStep {
   id: string;
   type: SessionStepType;
@@ -24,6 +26,8 @@ export interface SessionStep {
   /** Reading strings for choice_reading */
   readingOptions?: string[];
   correctReading?: string;
+  /** Whether choice_reading tests on'yomi or kun'yomi */
+  readingKind?: ReadingKind;
   /** Kanji list for match_pairs */
   matchKanjiList?: KanjiEntry[];
   /** Whether this step is a retry of a previously missed step */
@@ -114,20 +118,46 @@ function makeChoiceOptions(target: KanjiEntry, allKanji: KanjiEntry[]): KanjiEnt
   return shuffle([target, ...distractors]);
 }
 
-export function formatKanjiReading(k: KanjiEntry): string {
-  const raw = k.kun[0] || k.on[0] || '';
+function cleanReading(raw: string): string {
   return raw.replace(/^-|-$/g, '').trim();
+}
+
+function pickReadingByKind(k: KanjiEntry, kind: ReadingKind): string {
+  for (const r of k[kind]) {
+    const cleaned = cleanReading(r);
+    if (cleaned) return cleaned;
+  }
+  return '';
+}
+
+export function formatKanjiReading(k: KanjiEntry): string {
+  return pickReadingByKind(k, 'kun') || pickReadingByKind(k, 'on');
 }
 
 export function buildReadingQuestion(
   target: KanjiEntry,
-  allKanji: KanjiEntry[]
-): { correctReading: string; readingOptions: string[] } | null {
-  const correctReading = formatKanjiReading(target);
-  if (!correctReading) return null;
+  allKanji: KanjiEntry[],
+  preferredKind?: ReadingKind
+): { correctReading: string; readingOptions: string[]; readingKind: ReadingKind } | null {
+  const kunReading = pickReadingByKind(target, 'kun');
+  const onReading = pickReadingByKind(target, 'on');
+  if (!kunReading && !onReading) return null;
+
+  let readingKind: ReadingKind;
+  if (preferredKind === 'on' && onReading) {
+    readingKind = 'on';
+  } else if (preferredKind === 'kun' && kunReading) {
+    readingKind = 'kun';
+  } else if (kunReading && onReading) {
+    readingKind = Math.random() < 0.5 ? 'kun' : 'on';
+  } else {
+    readingKind = kunReading ? 'kun' : 'on';
+  }
+
+  const correctReading = readingKind === 'kun' ? kunReading : onReading;
 
   const targetAll = new Set(
-    [...target.on, ...target.kun].map((r) => r.replace(/^-|-$/g, '').trim())
+    [...target.on, ...target.kun].map(cleanReading).filter(Boolean)
   );
   const used = new Set<string>([correctReading]);
   const distractors: string[] = [];
@@ -138,19 +168,33 @@ export function buildReadingQuestion(
     )
   );
   const rest = shuffle(allKanji.filter((c) => c.k !== target.k));
+  const pool = [...sameBucket, ...rest];
 
-  for (const cand of [...sameBucket, ...rest]) {
-    const r = formatKanjiReading(cand);
+  // Pass 1: same reading kind (kun vs on) so script doesn't give away the answer
+  for (const cand of pool) {
+    const r = pickReadingByKind(cand, readingKind);
     if (!r || used.has(r) || targetAll.has(r)) continue;
     used.add(r);
     distractors.push(r);
     if (distractors.length === 3) break;
   }
 
+  // Pass 2 fallback for tiny synthetic pools
+  if (distractors.length < 3) {
+    for (const cand of pool) {
+      const r = formatKanjiReading(cand);
+      if (!r || used.has(r) || targetAll.has(r)) continue;
+      used.add(r);
+      distractors.push(r);
+      if (distractors.length === 3) break;
+    }
+  }
+
   if (distractors.length === 0) return null;
   return {
     correctReading,
     readingOptions: shuffle([correctReading, ...distractors]),
+    readingKind,
   };
 }
 
@@ -204,6 +248,7 @@ function makeChoiceStep(
         kanji,
         readingOptions: q.readingOptions,
         correctReading: q.correctReading,
+        readingKind: q.readingKind,
       };
     }
     return {
