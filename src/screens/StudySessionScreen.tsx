@@ -109,6 +109,7 @@ export function StudySessionScreen({
   // Prevent "Ещё раз" re-checks or multiple steps from awarding >1 mastery credit per kanji per session
   const scoredStepIdsRef = useRef<Set<string>>(new Set());
   const masteryCreditedRef = useRef<Set<string>>(new Set());
+  const tasksDoneRef = useRef(0);
   const autoAdvanceTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -117,6 +118,7 @@ export function StudySessionScreen({
     setSelectedChoice(null);
     setChoiceCorrect(null);
     setTasksDone(0);
+    tasksDoneRef.current = 0;
     setTasksCorrect(0);
     setDrawScores([]);
     setFinished(false);
@@ -166,11 +168,11 @@ export function StudySessionScreen({
     setChoiceCorrect(null);
     if (index + 1 >= steps.length) {
       setFinished(true);
-      await onCompleteSession(session.mode === 'lesson' && tasksDone > 0);
+      await onCompleteSession(session.mode === 'lesson' && tasksDoneRef.current > 0);
     } else {
       setIndex((i) => i + 1);
     }
-  }, [index, steps.length, onCompleteSession, session.mode, tasksDone]);
+  }, [index, steps.length, onCompleteSession, session.mode]);
 
   const enqueueRetryIfNeeded = (step: SessionStep) => {
     const attempt = step.retryAttempt ?? (step.isRetry ? 1 : 0);
@@ -234,7 +236,7 @@ export function StudySessionScreen({
 
     if (index + 1 >= updated.length) {
       setFinished(true);
-      await onCompleteSession(session.mode === 'lesson' && tasksDone > 0);
+      await onCompleteSession(session.mode === 'lesson' && tasksDoneRef.current > 0);
     } else {
       setIndex((i) => i + 1);
     }
@@ -248,6 +250,7 @@ export function StudySessionScreen({
 
     if (!scoredStepIdsRef.current.has(currentStep.id)) {
       scoredStepIdsRef.current.add(currentStep.id);
+      tasksDoneRef.current += 1;
       setTasksDone((d) => d + 1);
       if (isCorrect) setTasksCorrect((c) => c + 1);
       else enqueueRetryIfNeeded(currentStep);
@@ -270,6 +273,7 @@ export function StudySessionScreen({
 
     if (!scoredStepIdsRef.current.has(currentStep.id)) {
       scoredStepIdsRef.current.add(currentStep.id);
+      tasksDoneRef.current += 1;
       setTasksDone((d) => d + 1);
       if (isCorrect) setTasksCorrect((c) => c + 1);
       else enqueueRetryIfNeeded(currentStep);
@@ -291,6 +295,7 @@ export function StudySessionScreen({
 
     if (!scoredStepIdsRef.current.has(currentStep.id)) {
       scoredStepIdsRef.current.add(currentStep.id);
+      tasksDoneRef.current += 1;
       setTasksDone((d) => d + 1);
       if (isCorrect) setTasksCorrect((c) => c + 1);
       else enqueueRetryIfNeeded(currentStep);
@@ -309,6 +314,7 @@ export function StudySessionScreen({
     if (!currentStep || scoredStepIdsRef.current.has(currentStep.id)) return;
     scoredStepIdsRef.current.add(currentStep.id);
     const passed = stats.mistakes <= 2;
+    tasksDoneRef.current += 1;
     setTasksDone((d) => d + 1);
     if (passed) setTasksCorrect((c) => c + 1);
     const list = currentStep.matchKanjiList || session.kanjiList;
@@ -322,6 +328,7 @@ export function StudySessionScreen({
       return;
     }
     scoredStepIdsRef.current.add(currentStep.id);
+    tasksDoneRef.current += 1;
     setTasksDone((d) => d + 1);
     setDrawScores((arr) => [...arr, res.score]);
     if (res.passed) setTasksCorrect((c) => c + 1);
@@ -618,10 +625,11 @@ export function StudySessionScreen({
               </div>
             )}
             <div className="muted study-card-label" style={{ marginBottom: 8 }}>
-              {currentStep.type === 'choice_meaning_to_kanji'
-                ? 'Выберите иероглиф по значению'
-                : currentStep.type === 'choice_word_gap'
-                  ? 'Вставьте пропущенный кандзи в слово'
+              {currentStep.type === 'choice_word_gap' && wordGapInfo
+                ? 'Вставьте пропущенный кандзи в слово'
+                : currentStep.type === 'choice_meaning_to_kanji' ||
+                    currentStep.type === 'choice_word_gap'
+                  ? 'Выберите иероглиф по значению'
                   : 'Выберите правильное значение'}
             </div>
 
@@ -713,6 +721,11 @@ export function StudySessionScreen({
       {currentStep.type === 'choice_reading' && (
         <div className="session-split">
           <div className="card" style={{ textAlign: 'center', padding: '22px 16px' }}>
+            {currentStep.isRetry && (
+              <div style={{ marginBottom: 6 }}>
+                <span className="pill learning">Закрепление</span>
+              </div>
+            )}
             <div className="muted study-card-label" style={{ marginBottom: 8 }}>
               {currentStep.readingKind === 'on'
                 ? 'Угадайте онное чтение иероглифа'
@@ -774,6 +787,11 @@ export function StudySessionScreen({
       {currentStep.type === 'choice_stroke_order' && (
         <div className="session-split">
           <div className="card" style={{ textAlign: 'center', padding: '18px 16px' }}>
+            {currentStep.isRetry && (
+              <div style={{ marginBottom: 6 }}>
+                <span className="pill learning">Закрепление</span>
+              </div>
+            )}
             <div className="muted study-card-label" style={{ marginBottom: 6 }}>
               Какая черта рисуется следующей?
             </div>
@@ -865,7 +883,7 @@ export function StudySessionScreen({
                   ? 'Дорисуйте недостающие черты иероглифа'
                   : currentStep.type === 'draw_flash'
                     ? 'Вспышка памяти: запомните и нарисуйте'
-                    : currentStep.type === 'draw_in_word'
+                    : currentStep.type === 'draw_in_word' && wordGapInfo
                       ? 'Впишите пропущенный иероглиф в слово'
                       : 'Нарисуйте иероглиф по памяти'}
             </div>

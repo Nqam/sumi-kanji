@@ -300,7 +300,7 @@ function MemoryMiniGame({
       });
     });
     return { chosenKanji: picked, cards: shuffleArr(list) };
-  }, [pool]);
+  }, [pool, questionCount]);
 
   const [flipped, setFlipped] = useState<string[]>([]);
   const [matchedChars, setMatchedChars] = useState<Set<string>>(() => new Set());
@@ -581,8 +581,8 @@ function BlitzMiniGame({
   const [loadingStrokes, setLoadingStrokes] = useState(mode === 'draw');
 
   const shuffledPool = useMemo(
-    () => (mode === 'draw' ? shuffleArr(pool).slice(0, 30) : shuffleArr(pool)),
-    [mode, pool]
+    () => (mode === 'draw' ? shuffleArr(pool).slice(0, Math.max(30, fixedLimit)) : shuffleArr(pool)),
+    [mode, pool, fixedLimit]
   );
   const currentKanji = shuffledPool[qIdx % shuffledPool.length];
   const nextTimerRef = useRef<number | null>(null);
@@ -625,11 +625,11 @@ function BlitzMiniGame({
   }, [finished, loadingStrokes, isFixedMode]);
 
   useEffect(() => {
-    if (finished && !bestRecordedRef.current) {
+    if (finished && !isFixedMode && !bestRecordedRef.current) {
       bestRecordedRef.current = true;
       onRecordBlitzBest(score);
     }
-  }, [finished, score, onRecordBlitzBest]);
+  }, [finished, isFixedMode, score, onRecordBlitzBest]);
 
   useEffect(() => {
     return () => {
@@ -640,7 +640,23 @@ function BlitzMiniGame({
   const choiceQuestion = useMemo(() => {
     if (mode !== 'choice' || !currentKanji) return null;
     const isMeaningToKanji = qIdx % 2 === 0;
-    const distractors = pickSimilarKanji(currentKanji, allKanji, 3);
+    const candidates = pickSimilarKanji(currentKanji, allKanji, 12);
+    const usedMeanings = new Set<string>([currentKanji.ru.slice(0, 2).join(', ').toLowerCase()]);
+    const distractors: KanjiEntry[] = [];
+    for (const cand of candidates) {
+      const m = cand.ru.slice(0, 2).join(', ').toLowerCase();
+      if (usedMeanings.has(m)) continue;
+      usedMeanings.add(m);
+      distractors.push(cand);
+      if (distractors.length === 3) break;
+    }
+    if (distractors.length < 3) {
+      for (const cand of candidates) {
+        if (distractors.some((d) => d.k === cand.k)) continue;
+        distractors.push(cand);
+        if (distractors.length === 3) break;
+      }
+    }
     const options = shuffleArr([currentKanji, ...distractors]);
     return { isMeaningToKanji, options };
   }, [mode, currentKanji, allKanji, qIdx]);
@@ -706,6 +722,23 @@ function BlitzMiniGame({
   };
 
   if (finished) {
+    if (isFixedMode) {
+      const acc = answered > 0 ? Math.round((correct / answered) * 100) : 100;
+      return (
+        <MiniGameSummary
+          title="Блиц завершён!"
+          subtitle={`Точность: ${acc}%`}
+          stats={[
+            { label: 'Очки', value: String(score) },
+            { label: 'Верно', value: `${correct}/${answered}` },
+            { label: 'Макс. комбо', value: `×${maxCombo}` },
+          ]}
+          onMount={onSessionFlush}
+          onRestart={onRestart}
+          onClose={onClose}
+        />
+      );
+    }
     const newRecord = score > initialBestRef.current && score > 0;
     return (
       <MiniGameSummary
@@ -820,7 +853,9 @@ function BlitzMiniGame({
         <div className="session-split">
           <div className="card" style={{ textAlign: 'center', padding: '14px 16px' }}>
             <div className="row-between">
-              <span className="small muted">Нарисуйте (+5с за успех)</span>
+              <span className="small muted">
+                {isFixedMode ? 'Нарисуйте иероглиф' : 'Нарисуйте (+5с за успех)'}
+              </span>
               <button type="button" className="btn btn-ghost btn-sm" onClick={advanceQuestion}>
                 <SkipForward size={14} />
                 <span>Пропустить</span>

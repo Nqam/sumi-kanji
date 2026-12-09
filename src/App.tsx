@@ -506,6 +506,10 @@ export function App() {
   const handleRefreshApp = async () => {
     if (refreshing) return;
     setRefreshing(true);
+    await Promise.race([
+      flushPendingDriveSync(payloadRef.current, updateSyncPatch).catch(() => {}),
+      new Promise((resolve) => window.setTimeout(resolve, 1200)),
+    ]);
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 2500);
     try {

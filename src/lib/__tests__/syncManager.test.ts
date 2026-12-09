@@ -241,4 +241,34 @@ describe('syncManager mergeBackups', () => {
     expect(merged.stats.daily['2026-12-09'].studiedKanji?.sort()).toEqual(['日', '月', '火'].sort());
     expect(merged.stats.daily['2026-12-09'].masteredKanji?.sort()).toEqual(['日', '火'].sort());
   });
+
+  it('keeps max draw/quiz counters and clamps correct <= tasks when merging backups', () => {
+    const a = createEmptyBackup(2000);
+    a.stats.drawAttempts = 10;
+    a.stats.drawSuccess = 12;
+    a.stats.quizAttempts = 5;
+    a.stats.quizSuccess = 4;
+    a.stats.totalTasks = 15;
+    a.stats.totalCorrect = 20;
+    a.stats.daily['2026-12-09'] = { tasks: 8, correct: 10, lessons: 1 };
+
+    const b = createEmptyBackup(3000);
+    b.stats.drawAttempts = 6;
+    b.stats.drawSuccess = 5;
+    b.stats.quizAttempts = 9;
+    b.stats.quizSuccess = 8;
+    b.stats.totalTasks = 12;
+    b.stats.totalCorrect = 10;
+    b.stats.daily['2026-12-09'] = { tasks: 5, correct: 5, lessons: 0 };
+
+    const merged = mergeBackups(a, b);
+    expect(merged.stats.drawAttempts).toBe(10);
+    expect(merged.stats.drawSuccess).toBe(10);
+    expect(merged.stats.quizAttempts).toBe(9);
+    expect(merged.stats.quizSuccess).toBe(8);
+    expect(merged.stats.totalTasks).toBe(15);
+    expect(merged.stats.totalCorrect).toBe(15);
+    expect(merged.stats.daily['2026-12-09'].tasks).toBe(8);
+    expect(merged.stats.daily['2026-12-09'].correct).toBe(8);
+  });
 });

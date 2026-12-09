@@ -138,12 +138,27 @@ export function mergeBackups(primary: BackupPayload, secondary: BackupPayload): 
     }
   }
 
-  const mergedDaily: Record<string, DailyStat> = { ...secondary.stats.daily };
+  const mergedDaily: Record<string, DailyStat> = {};
+  for (const [date, sStat] of Object.entries(secondary.stats.daily)) {
+    const tasks = Math.max(0, sStat.tasks);
+    mergedDaily[date] = {
+      ...sStat,
+      tasks,
+      correct: Math.min(tasks, Math.max(0, sStat.correct)),
+      lessons: Math.max(0, sStat.lessons),
+      ...(sStat.studiedKanji ? { studiedKanji: [...sStat.studiedKanji] } : {}),
+      ...(sStat.masteredKanji ? { masteredKanji: [...sStat.masteredKanji] } : {}),
+    };
+  }
   for (const [date, dStat] of Object.entries(primary.stats.daily)) {
     const sStat = mergedDaily[date];
     if (!sStat) {
+      const tasks = Math.max(0, dStat.tasks);
       mergedDaily[date] = {
         ...dStat,
+        tasks,
+        correct: Math.min(tasks, Math.max(0, dStat.correct)),
+        lessons: Math.max(0, dStat.lessons),
         ...(dStat.studiedKanji ? { studiedKanji: [...dStat.studiedKanji] } : {}),
         ...(dStat.masteredKanji ? { masteredKanji: [...dStat.masteredKanji] } : {}),
       };
@@ -154,9 +169,10 @@ export function mergeBackups(primary: BackupPayload, secondary: BackupPayload): 
       const masteredUnion = Array.from(
         new Set([...(sStat.masteredKanji ?? []), ...(dStat.masteredKanji ?? [])])
       );
+      const tasks = Math.max(dStat.tasks, sStat.tasks);
       mergedDaily[date] = {
-        tasks: Math.max(dStat.tasks, sStat.tasks),
-        correct: Math.max(dStat.correct, sStat.correct),
+        tasks,
+        correct: Math.min(tasks, Math.max(dStat.correct, sStat.correct)),
         lessons: Math.max(dStat.lessons, sStat.lessons),
         ...(studiedUnion.length > 0 ? { studiedKanji: studiedUnion } : {}),
         ...(masteredUnion.length > 0 ? { masteredKanji: masteredUnion } : {}),
@@ -175,6 +191,30 @@ export function mergeBackups(primary: BackupPayload, secondary: BackupPayload): 
 
   const newerIsPrimary = primary.updatedAt >= secondary.updatedAt;
   const baseStats = newerIsPrimary ? primary.stats : secondary.stats;
+  const mergedTotalTasks = Math.max(
+    primary.stats.totalTasks,
+    secondary.stats.totalTasks,
+    totalTasks
+  );
+  const mergedTotalCorrect = Math.min(
+    mergedTotalTasks,
+    Math.max(primary.stats.totalCorrect, secondary.stats.totalCorrect, totalCorrect)
+  );
+  const mergedTotalLessons = Math.max(
+    primary.stats.totalLessons,
+    secondary.stats.totalLessons,
+    totalLessons
+  );
+  const mergedDrawAttempts = Math.max(primary.stats.drawAttempts, secondary.stats.drawAttempts);
+  const mergedDrawSuccess = Math.min(
+    mergedDrawAttempts,
+    Math.max(primary.stats.drawSuccess, secondary.stats.drawSuccess)
+  );
+  const mergedQuizAttempts = Math.max(primary.stats.quizAttempts, secondary.stats.quizAttempts);
+  const mergedQuizSuccess = Math.min(
+    mergedQuizAttempts,
+    Math.max(primary.stats.quizSuccess, secondary.stats.quizSuccess)
+  );
 
   return {
     version: 1,
@@ -192,9 +232,13 @@ export function mergeBackups(primary: BackupPayload, secondary: BackupPayload): 
     },
     stats: {
       ...baseStats,
-      totalTasks: Math.max(baseStats.totalTasks, totalTasks),
-      totalCorrect: Math.max(baseStats.totalCorrect, totalCorrect),
-      totalLessons: Math.max(baseStats.totalLessons, totalLessons),
+      totalTasks: mergedTotalTasks,
+      totalCorrect: mergedTotalCorrect,
+      totalLessons: mergedTotalLessons,
+      drawAttempts: mergedDrawAttempts,
+      drawSuccess: mergedDrawSuccess,
+      quizAttempts: mergedQuizAttempts,
+      quizSuccess: mergedQuizSuccess,
       daily: mergedDaily,
       bestStreak: Math.max(primary.stats.bestStreak, secondary.stats.bestStreak),
       blitzBestScore: Math.max(
