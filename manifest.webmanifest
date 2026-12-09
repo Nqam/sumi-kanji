@@ -1,0 +1,37 @@
+{
+  "name": "Sumi — Изучение кандзи",
+  "short_name": "Sumi",
+  "description": "Минималистичное приложение для изучения японских иероглифов: рисование черт и выбор значений.",
+  "start_url": "/sumi-kanji/",
+  "scope": "/sumi-kanji/",
+  "display": "standalone",
+  "background_color": "#FAF8F5",
+  "theme_color": "#FAF8F5",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/sumi-kanji/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/sumi-kanji/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/sumi-kanji/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/sumi-kanji/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
