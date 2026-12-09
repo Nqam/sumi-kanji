@@ -114,12 +114,23 @@ export function recordTaskOutcome(
   };
 
   const prevDay = payload.stats.daily[today] || { tasks: 0, correct: 0, lessons: 0 };
+  const prevStudied = prevDay.studiedKanji ?? [];
+  const nextStudied = prevStudied.includes(kanji) ? prevStudied : [...prevStudied, kanji];
+  const prevMastered = prevDay.masteredKanji ?? [];
+  const newlyMastered = prev.status !== 'mastered' && nextStatus === 'mastered';
+  const nextMastered =
+    newlyMastered && !prevMastered.includes(kanji)
+      ? [...prevMastered, kanji]
+      : prevMastered;
+
   const nextDaily = {
     ...payload.stats.daily,
     [today]: {
       tasks: prevDay.tasks + 1,
       correct: prevDay.correct + (passed ? 1 : 0),
       lessons: prevDay.lessons,
+      studiedKanji: nextStudied,
+      masteredKanji: nextMastered,
     },
   };
 

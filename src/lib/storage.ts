@@ -1,4 +1,12 @@
-import { createEmptyBackup, DEFAULT_SETTINGS, DEFAULT_STATS, type BackupPayload } from '../types/kanji';
+import {
+  createEmptyBackup,
+  DEFAULT_SETTINGS,
+  DEFAULT_STATS,
+  type BackupPayload,
+  type DailyStat,
+  type KanjiProgress,
+  type KanjiStatus,
+} from '../types/kanji';
 
 const DB_NAME = 'sumi-db';
 const DB_VERSION = 1;
@@ -25,26 +33,81 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
+function normalizeStatus(st: unknown): KanjiStatus {
+  return st === 'learning' || st === 'mastered' || st === 'known' ? st : 'new';
+}
+
+function sanitizeKanjiProgress(raw: unknown): KanjiProgress | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const p = raw as Partial<KanjiProgress>;
+  return {
+    ...(raw as Record<string, unknown>),
+    status: normalizeStatus(p.status),
+    drawAttempts: typeof p.drawAttempts === 'number' && Number.isFinite(p.drawAttempts) ? p.drawAttempts : 0,
+    drawSuccess: typeof p.drawSuccess === 'number' && Number.isFinite(p.drawSuccess) ? p.drawSuccess : 0,
+    drawBestScore: typeof p.drawBestScore === 'number' && Number.isFinite(p.drawBestScore) ? p.drawBestScore : 0,
+    quizAttempts: typeof p.quizAttempts === 'number' && Number.isFinite(p.quizAttempts) ? p.quizAttempts : 0,
+    quizSuccess: typeof p.quizSuccess === 'number' && Number.isFinite(p.quizSuccess) ? p.quizSuccess : 0,
+    streak: typeof p.streak === 'number' && Number.isFinite(p.streak) ? p.streak : 0,
+    masteryDraws: typeof p.masteryDraws === 'number' && Number.isFinite(p.masteryDraws) ? p.masteryDraws : 0,
+    lastReviewed: typeof p.lastReviewed === 'number' && Number.isFinite(p.lastReviewed) ? p.lastReviewed : 0,
+    updatedAt: typeof p.updatedAt === 'number' && Number.isFinite(p.updatedAt) ? p.updatedAt : 0,
+  };
+}
+
+function sanitizeDailyStat(raw: unknown): DailyStat {
+  if (!raw || typeof raw !== 'object') {
+    return { tasks: 0, correct: 0, lessons: 0 };
+  }
+  const d = raw as Partial<DailyStat>;
+  return {
+    tasks: typeof d.tasks === 'number' && Number.isFinite(d.tasks) ? d.tasks : 0,
+    correct: typeof d.correct === 'number' && Number.isFinite(d.correct) ? d.correct : 0,
+    lessons: typeof d.lessons === 'number' && Number.isFinite(d.lessons) ? d.lessons : 0,
+    ...(Array.isArray(d.studiedKanji)
+      ? { studiedKanji: d.studiedKanji.filter((x): x is string => typeof x === 'string') }
+      : {}),
+    ...(Array.isArray(d.masteredKanji)
+      ? { masteredKanji: d.masteredKanji.filter((x): x is string => typeof x === 'string') }
+      : {}),
+  };
+}
+
 export function normalizeBackupPayload(raw: unknown): BackupPayload | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Partial<BackupPayload>;
   if (obj.app !== 'sumi-kanji' && typeof obj.progress !== 'object') return null;
 
+  const cleanProgress: Record<string, KanjiProgress> = {};
+  if (obj.progress && typeof obj.progress === 'object') {
+    for (const [k, v] of Object.entries(obj.progress)) {
+      const sanitized = sanitizeKanjiProgress(v);
+      if (sanitized) cleanProgress[k] = sanitized;
+    }
+  }
+
+  const cleanDaily: Record<string, DailyStat> = {};
+  if (obj.stats?.daily && typeof obj.stats.daily === 'object') {
+    for (const [date, dVal] of Object.entries(obj.stats.daily)) {
+      cleanDaily[date] = sanitizeDailyStat(dVal);
+    }
+  }
+
   return {
     version: 1,
     app: 'sumi-kanji',
-    updatedAt: typeof obj.updatedAt === 'number' ? obj.updatedAt : Date.now(),
-    ...(typeof obj.resetAt === 'number' ? { resetAt: obj.resetAt } : {}),
+    updatedAt: typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt) ? obj.updatedAt : Date.now(),
+    ...(typeof obj.resetAt === 'number' && Number.isFinite(obj.resetAt) ? { resetAt: obj.resetAt } : {}),
     settings: {
       ...DEFAULT_SETTINGS,
-      ...(obj.settings || {}),
+      ...(obj.settings && typeof obj.settings === 'object' ? obj.settings : {}),
     },
     stats: {
       ...DEFAULT_STATS,
-      ...(obj.stats || {}),
-      daily: { ...(obj.stats?.daily || {}) },
+      ...(obj.stats && typeof obj.stats === 'object' ? obj.stats : {}),
+      daily: cleanDaily,
     },
-    progress: { ...(obj.progress || {}) },
+    progress: cleanProgress,
   };
 }
 

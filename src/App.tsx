@@ -31,6 +31,7 @@ import {
   type AppUpdateInfo,
 } from './lib/appUpdater';
 import { UpdateModal } from './components/UpdateModal';
+import { MiniGameSetupModal } from './components/MiniGameSetupModal';
 import {
   flushPendingDriveSync,
   initializeSync,
@@ -97,11 +98,18 @@ export function App() {
   const [tab, setTab] = useState<TabId>('learn');
   const [activeGroup, setActiveGroup] = useState<KanjiGroup | null>(null);
   const [selectedKanji, setSelectedKanji] = useState<KanjiEntry | null>(null);
+  const [settingsResetKey, setSettingsResetKey] = useState(0);
   const [activeSession, setActiveSession] = useState<StudySession | null>(null);
+  const [pendingMiniGame, setPendingMiniGame] = useState<{
+    type: MiniGameType;
+    pool: KanjiEntry[];
+    title: string;
+  } | null>(null);
   const [activeMiniGame, setActiveMiniGame] = useState<{
     type: MiniGameType;
     pool: KanjiEntry[];
     title: string;
+    questionCount?: number;
   } | null>(null);
   const [backupPromptDismissed, setBackupPromptDismissed] = useState(() => {
     try {
@@ -131,8 +139,58 @@ export function App() {
     };
   }, []);
 
-  // Prevent Samsung/Android edge-swipe back gesture from exiting the Web/PWA app
+  const handleAppBackRef = useRef<() => void>(() => {});
+  handleAppBackRef.current = () => {
+    if (updateInfo) {
+      setUpdateInfo(null);
+      return;
+    }
+    if (selectedKanji) {
+      setSelectedKanji(null);
+      return;
+    }
+    if (pendingMiniGame) {
+      setPendingMiniGame(null);
+      return;
+    }
+    if (activeMiniGame) {
+      setActiveMiniGame(null);
+      void persistProgressChange(payloadRef.current, true, updateSyncPatch);
+      return;
+    }
+    if (activeSession) {
+      setActiveSession(null);
+      void persistProgressChange(payloadRef.current, true, updateSyncPatch);
+      return;
+    }
+    if (tab === 'learn' && activeGroup) {
+      setActiveGroup(null);
+      return;
+    }
+    if (tab !== 'learn') {
+      setTab('learn');
+    }
+  };
+
+  const handleNavClick = useCallback((targetTab: TabId) => {
+    setSelectedKanji(null);
+    setPendingMiniGame(null);
+    if (targetTab === 'learn') {
+      setTab('learn');
+      setActiveGroup(null);
+    } else if (targetTab === 'settings') {
+      setTab('settings');
+      setSettingsResetKey((k) => k + 1);
+    } else {
+      setTab(targetTab);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  // Intercept Android/browser edge-swipe back gestures for in-app navigation without exiting
   useEffect(() => {
+    const win = window as Window & { __sumiHandleBack?: () => void };
+    win.__sumiHandleBack = () => handleAppBackRef.current();
     try {
       window.history.pushState({ sumiBackGuard: true }, '', window.location.href);
     } catch {
@@ -144,9 +202,13 @@ export function App() {
       } catch {
         // ignore
       }
+      handleAppBackRef.current();
     };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    return () => {
+      delete win.__sumiHandleBack;
+      window.removeEventListener('popstate', onPopState);
+    };
   }, []);
 
   const showBackupToast = useCallback((msg: string) => {
@@ -517,6 +579,7 @@ export function App() {
           pool={activeMiniGame.pool}
           allKanji={allKanji}
           title={activeMiniGame.title}
+          questionCount={activeMiniGame.questionCount}
           blitzBestScore={payload.stats.blitzBestScore ?? 0}
           settings={payload.settings}
           onRecordResult={handleRecordTask}
@@ -675,7 +738,7 @@ export function App() {
                   setActiveSession(session);
                 }}
                 onStartMiniGame={(type, pool, title) => {
-                  setActiveMiniGame({ type, pool, title });
+                  setPendingMiniGame({ type, pool, title });
                 }}
               />
             )}
@@ -693,6 +756,7 @@ export function App() {
               <SettingsScreen
                 payload={payload}
                 sync={sync}
+                resetKey={settingsResetKey}
                 onReplacePayload={async (next, opts) => {
                   dismissBackupPrompt();
                   await commitPayload(next, true, opts);
@@ -728,7 +792,7 @@ export function App() {
         <button
           type="button"
           className={`nav-btn ${tab === 'learn' ? 'active' : ''}`}
-          onClick={() => setTab('learn')}
+          onClick={() => handleNavClick('learn')}
         >
           <span className="nav-icon-wrap">
             <BookOpen size={20} />
@@ -738,7 +802,7 @@ export function App() {
         <button
           type="button"
           className={`nav-btn ${tab === 'review' ? 'active' : ''}`}
-          onClick={() => setTab('review')}
+          onClick={() => handleNavClick('review')}
         >
           <span className="nav-icon-wrap">
             <Shuffle size={20} />
@@ -748,7 +812,7 @@ export function App() {
         <button
           type="button"
           className={`nav-btn ${tab === 'stats' ? 'active' : ''}`}
-          onClick={() => setTab('stats')}
+          onClick={() => handleNavClick('stats')}
         >
           <span className="nav-icon-wrap">
             <BarChart3 size={20} />
@@ -758,7 +822,7 @@ export function App() {
         <button
           type="button"
           className={`nav-btn ${tab === 'settings' ? 'active' : ''}`}
-          onClick={() => setTab('settings')}
+          onClick={() => handleNavClick('settings')}
         >
           <span className="nav-icon-wrap">
             <Settings size={20} />
@@ -766,6 +830,20 @@ export function App() {
           <span>Настройки</span>
         </button>
       </nav>
+
+      {pendingMiniGame && (
+        <MiniGameSetupModal
+          gameType={pendingMiniGame.type}
+          poolSize={pendingMiniGame.pool.length}
+          scopeTitle={pendingMiniGame.title}
+          onClose={() => setPendingMiniGame(null)}
+          onStart={(questionCount) => {
+            const picked = pendingMiniGame;
+            setPendingMiniGame(null);
+            setActiveMiniGame({ ...picked, questionCount });
+          }}
+        />
+      )}
 
       {selectedKanji && (
         <KanjiDetailModal

@@ -181,4 +181,64 @@ describe('syncManager mergeBackups', () => {
       Object.defineProperty(globalThis, 'localStorage', { value: prevStorage, configurable: true });
     }
   });
+
+  it('normalizes legacy v1.0.0 and future backups while preserving progress and merging daily kanji arrays', () => {
+    // Legacy v1.0.0 payload missing newer settings, masteryDraws, and daily studiedKanji/masteredKanji
+    const legacyRaw = {
+      version: 1,
+      app: 'sumi-kanji',
+      updatedAt: 2000,
+      settings: { sortMode: 'jlpt' },
+      stats: {
+        totalTasks: 4,
+        totalCorrect: 3,
+        daily: { '2026-12-01': { tasks: 4, correct: 3, lessons: 1 } },
+      },
+      progress: {
+        '一': { status: 'mastered', drawAttempts: 2, drawSuccess: 2, lastReviewed: 2000, updatedAt: 2000 },
+      },
+    };
+    const normalizedLegacy = normalizeBackupPayload(legacyRaw);
+    expect(normalizedLegacy).not.toBeNull();
+    expect(normalizedLegacy!.settings.reviewPoolMode).toBe(DEFAULT_SETTINGS.reviewPoolMode);
+    expect(normalizedLegacy!.progress['一'].masteryDraws).toBe(0);
+    expect(normalizedLegacy!.progress['一'].status).toBe('mastered');
+
+    // Future version payload with extra unknown keys
+    const futureRaw = {
+      version: 3,
+      app: 'sumi-kanji',
+      updatedAt: 3000,
+      settings: { sortMode: 'grade', futureSetting: true },
+      stats: {
+        daily: {
+          '2026-12-09': {
+            tasks: 5,
+            correct: 5,
+            lessons: 1,
+            studiedKanji: ['日', '月'],
+            masteredKanji: ['日'],
+          },
+        },
+      },
+      progress: {
+        '日': { status: 'learning', drawAttempts: 1, drawSuccess: 1, masteryDraws: 1, futureTag: 'ok', updatedAt: 3000 },
+      },
+    };
+    const normalizedFuture = normalizeBackupPayload(futureRaw);
+    expect(normalizedFuture).not.toBeNull();
+    expect((normalizedFuture!.progress['日'] as unknown as { futureTag?: string }).futureTag).toBe('ok');
+
+    const secondary = createEmptyBackup(2500);
+    secondary.stats.daily['2026-12-09'] = {
+      tasks: 3,
+      correct: 2,
+      lessons: 0,
+      studiedKanji: ['月', '火'],
+      masteredKanji: ['火'],
+    };
+    const merged = mergeBackups(normalizedFuture!, secondary);
+    expect(merged.stats.daily['2026-12-09'].studiedKanji?.sort()).toEqual(['日', '月', '火'].sort());
+    expect(merged.stats.daily['2026-12-09'].masteredKanji?.sort()).toEqual(['日', '火'].sort());
+  });
 });

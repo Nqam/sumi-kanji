@@ -20,6 +20,24 @@ import { MatchPairsCard } from '../components/MatchPairsCard';
 const EMPTY_PATHS: string[] = [];
 const EMPTY_EXAMPLES: KanjiExample[] = [];
 
+function KanjiReadingsBlock({ kanji }: { kanji: KanjiEntry }) {
+  if (kanji.on.length === 0 && kanji.kun.length === 0) return null;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 8 }}>
+      {kanji.on.length > 0 && (
+        <div className="jp muted study-card-reading">
+          Он: {kanji.on.slice(0, 3).join('・')}
+        </div>
+      )}
+      {kanji.kun.length > 0 && (
+        <div className="jp muted study-card-reading">
+          Кун: {kanji.kun.slice(0, 3).join('・')}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function pickWordExampleForKanji(
   kanjiChar: string,
   examples: KanjiExample[]
@@ -630,11 +648,7 @@ export function StudySessionScreen({
               </div>
             )}
 
-            {selectedChoice !== null && (
-              <div className="jp muted study-card-reading" style={{ marginTop: 10 }}>
-                {[...kanji.on, ...kanji.kun].slice(0, 4).join('・')}
-              </div>
-            )}
+            {selectedChoice !== null && <KanjiReadingsBlock kanji={kanji} />}
             {selectedChoice !== null && kanjiExamples.length > 0 && (
               <div style={{ marginTop: 10, textAlign: 'left' }}>
                 <ExampleWordsList
@@ -708,6 +722,7 @@ export function StudySessionScreen({
             <div className="study-card-word-ru" style={{ marginTop: 8, textTransform: 'capitalize' }}>
               {kanji.ru.slice(0, 2).join(', ')}
             </div>
+            {selectedChoice !== null && <KanjiReadingsBlock kanji={kanji} />}
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -809,11 +824,7 @@ export function StudySessionScreen({
             <div className="study-card-meaning" style={{ marginTop: 4 }}>
               {kanji.ru.slice(0, 3).join(', ')}
             </div>
-            {settings.showReadingsInDraw && (kanji.on.length > 0 || kanji.kun.length > 0) && (
-              <div className="jp muted study-card-reading" style={{ marginTop: 4 }}>
-                {[...kanji.on.slice(0, 2), ...kanji.kun.slice(0, 2)].join('・')}
-              </div>
-            )}
+            {settings.showReadingsInDraw && <KanjiReadingsBlock kanji={kanji} />}
           </div>
 
           {loadingStrokes ? (
@@ -871,11 +882,7 @@ export function StudySessionScreen({
                 <div className="study-card-meaning" style={{ marginTop: 4 }}>
                   {kanji.ru.slice(0, 3).join(', ')}
                 </div>
-                {settings.showReadingsInDraw && (kanji.on.length > 0 || kanji.kun.length > 0) && (
-                  <div className="jp muted study-card-reading" style={{ marginTop: 4 }}>
-                    {[...kanji.on.slice(0, 2), ...kanji.kun.slice(0, 2)].join('・')}
-                  </div>
-                )}
+                {settings.showReadingsInDraw && <KanjiReadingsBlock kanji={kanji} />}
               </>
             )}
           </div>

@@ -12,6 +12,7 @@ interface MiniGameScreenProps {
   pool: KanjiEntry[];
   allKanji: KanjiEntry[];
   title: string;
+  questionCount?: number;
   blitzBestScore: number;
   settings: Pick<UserSettings, 'hapticsEnabled' | 'showStrokeCountHint'>;
   onRecordResult: (
@@ -68,6 +69,7 @@ export function MiniGameScreen({
   pool,
   allKanji,
   title,
+  questionCount,
   blitzBestScore,
   settings,
   onRecordResult,
@@ -101,6 +103,7 @@ export function MiniGameScreen({
         <PairsMiniGame
           key={`pairs-${runSeed}`}
           pool={pool}
+          questionCount={questionCount}
           hapticsEnabled={settings.hapticsEnabled}
           onRecordResult={onRecordResult}
           onSessionFlush={onSessionFlush}
@@ -113,6 +116,7 @@ export function MiniGameScreen({
         <MemoryMiniGame
           key={`mem-${runSeed}`}
           pool={pool}
+          questionCount={questionCount}
           hapticsEnabled={settings.hapticsEnabled}
           onRecordResult={onRecordResult}
           onSessionFlush={onSessionFlush}
@@ -126,6 +130,7 @@ export function MiniGameScreen({
           key={`eye-${runSeed}`}
           pool={pool}
           allKanji={allKanji}
+          questionCount={questionCount}
           hapticsEnabled={settings.hapticsEnabled}
           onRecordResult={onRecordResult}
           onSessionFlush={onSessionFlush}
@@ -140,6 +145,7 @@ export function MiniGameScreen({
           mode={gameType === 'blitz_choice' ? 'choice' : 'draw'}
           pool={pool}
           allKanji={allKanji}
+          questionCount={questionCount}
           blitzBestScore={blitzBestScore}
           settings={settings}
           onRecordResult={onRecordResult}
@@ -157,6 +163,7 @@ export function MiniGameScreen({
 
 function PairsMiniGame({
   pool,
+  questionCount,
   hapticsEnabled,
   onRecordResult,
   onSessionFlush,
@@ -164,6 +171,7 @@ function PairsMiniGame({
   onClose,
 }: {
   pool: KanjiEntry[];
+  questionCount?: number;
   hapticsEnabled: boolean;
   onRecordResult: MiniGameScreenProps['onRecordResult'];
   onSessionFlush?: () => void;
@@ -173,7 +181,8 @@ function PairsMiniGame({
   const rounds = useMemo(() => {
     const deduped = dedupeByMeaning(shuffleArr(pool));
     const source = deduped.length >= 3 ? deduped : shuffleArr(pool);
-    const totalRounds = Math.min(3, Math.max(1, Math.ceil(source.length / 5)));
+    const desiredPairs = questionCount ?? 15;
+    const totalRounds = Math.max(1, Math.ceil(desiredPairs / 5));
     const chunks: KanjiEntry[][] = [];
     for (let r = 0; r < totalRounds; r++) {
       const start = (r * 5) % source.length;
@@ -190,7 +199,7 @@ function PairsMiniGame({
       }
     }
     return chunks;
-  }, [pool]);
+  }, [pool, questionCount]);
 
   const [roundIdx, setRoundIdx] = useState(0);
   const [totalMistakes, setTotalMistakes] = useState(0);
@@ -260,6 +269,7 @@ interface MemoryCardItem {
 
 function MemoryMiniGame({
   pool,
+  questionCount,
   hapticsEnabled,
   onRecordResult,
   onSessionFlush,
@@ -267,6 +277,7 @@ function MemoryMiniGame({
   onClose,
 }: {
   pool: KanjiEntry[];
+  questionCount?: number;
   hapticsEnabled: boolean;
   onRecordResult: MiniGameScreenProps['onRecordResult'];
   onSessionFlush?: () => void;
@@ -276,7 +287,8 @@ function MemoryMiniGame({
   const { chosenKanji, cards } = useMemo(() => {
     const deduped = dedupeByMeaning(shuffleArr(pool));
     const source = deduped.length >= 4 ? deduped : shuffleArr(pool);
-    const picked = source.slice(0, Math.min(6, source.length));
+    const targetPairs = Math.min(questionCount ?? 6, source.length);
+    const picked = source.slice(0, Math.max(4, targetPairs));
     const list: MemoryCardItem[] = [];
     picked.forEach((k) => {
       list.push({ uid: `k-${k.k}`, kanjiChar: k.k, kind: 'kanji', label: k.k });
@@ -404,6 +416,7 @@ function MemoryMiniGame({
 function SharpEyeMiniGame({
   pool,
   allKanji,
+  questionCount,
   hapticsEnabled,
   onRecordResult,
   onSessionFlush,
@@ -412,6 +425,7 @@ function SharpEyeMiniGame({
 }: {
   pool: KanjiEntry[];
   allKanji: KanjiEntry[];
+  questionCount?: number;
   hapticsEnabled: boolean;
   onRecordResult: MiniGameScreenProps['onRecordResult'];
   onSessionFlush?: () => void;
@@ -419,12 +433,17 @@ function SharpEyeMiniGame({
   onClose: () => void;
 }) {
   const rounds = useMemo(() => {
-    const targets = shuffleArr(pool).slice(0, Math.min(8, pool.length));
+    const shuffled = shuffleArr(pool);
+    const desired = Math.max(1, questionCount ?? 8);
+    const targets: KanjiEntry[] = [];
+    for (let i = 0; i < desired; i++) {
+      targets.push(shuffled[i % shuffled.length]);
+    }
     return targets.map((target) => ({
       target,
       grid: shuffleArr([target, ...pickSimilarKanji(target, allKanji, 8)]),
     }));
-  }, [pool, allKanji]);
+  }, [pool, allKanji, questionCount]);
 
   const [idx, setIdx] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
@@ -525,6 +544,7 @@ function BlitzMiniGame({
   mode,
   pool,
   allKanji,
+  questionCount,
   blitzBestScore,
   settings,
   onRecordResult,
@@ -536,6 +556,7 @@ function BlitzMiniGame({
   mode: 'choice' | 'draw';
   pool: KanjiEntry[];
   allKanji: KanjiEntry[];
+  questionCount?: number;
   blitzBestScore: number;
   settings: Pick<UserSettings, 'hapticsEnabled' | 'showStrokeCountHint'>;
   onRecordResult: MiniGameScreenProps['onRecordResult'];
@@ -544,6 +565,8 @@ function BlitzMiniGame({
   onRestart: () => void;
   onClose: () => void;
 }) {
+  const fixedLimit = questionCount && questionCount > 0 ? questionCount : 0;
+  const isFixedMode = fixedLimit > 0;
   const [timeLeft, setTimeLeft] = useState(60);
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(0);
@@ -588,7 +611,7 @@ function BlitzMiniGame({
   }, [mode, shuffledPool]);
 
   useEffect(() => {
-    if (finished || loadingStrokes) return;
+    if (finished || loadingStrokes || isFixedMode) return;
     const id = window.setInterval(() => {
       setTimeLeft((t) => {
         if (t <= 1) {
@@ -599,7 +622,7 @@ function BlitzMiniGame({
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [finished, loadingStrokes]);
+  }, [finished, loadingStrokes, isFixedMode]);
 
   useEffect(() => {
     if (finished && !bestRecordedRef.current) {
@@ -628,8 +651,12 @@ function BlitzMiniGame({
       nextTimerRef.current = null;
     }
     setPicked(null);
-    setQIdx((i) => i + 1);
-  }, []);
+    if (isFixedMode && qIdx + 1 >= fixedLimit) {
+      setFinished(true);
+    } else {
+      setQIdx((i) => i + 1);
+    }
+  }, [isFixedMode, qIdx, fixedLimit]);
 
   const handleChoiceTap = (opt: KanjiEntry) => {
     if (picked !== null || finished || !currentKanji) return;
@@ -706,16 +733,24 @@ function BlitzMiniGame({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div className="card blitz-header">
         <div className="row" style={{ gap: 6 }}>
-          <Timer size={16} color={timeLeft <= 10 ? 'var(--danger)' : 'var(--accent)'} />
-          <span
-            style={{
-              fontWeight: 700,
-              fontSize: 17,
-              color: timeLeft <= 10 ? 'var(--danger)' : 'var(--ink)',
-            }}
-          >
-            {timeLeft}с
-          </span>
+          {isFixedMode ? (
+            <span className="pill">
+              Вопрос {Math.min(qIdx + 1, fixedLimit)} / {fixedLimit}
+            </span>
+          ) : (
+            <>
+              <Timer size={16} color={timeLeft <= 10 ? 'var(--danger)' : 'var(--accent)'} />
+              <span
+                style={{
+                  fontWeight: 700,
+                  fontSize: 17,
+                  color: timeLeft <= 10 ? 'var(--danger)' : 'var(--ink)',
+                }}
+              >
+                {timeLeft}с
+              </span>
+            </>
+          )}
         </div>
         <div className="row" style={{ gap: 8 }}>
           {combo >= 2 && (

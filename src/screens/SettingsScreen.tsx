@@ -59,6 +59,7 @@ import {
 interface SettingsScreenProps {
   payload: BackupPayload;
   sync: SyncStatusState;
+  resetKey?: number;
   onReplacePayload: (next: BackupPayload, opts?: { skipDrive?: boolean }) => Promise<void>;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
   onUpdateSync: (patch: Partial<SyncStatusState>) => void;
@@ -157,6 +158,7 @@ function SettingsAccordionSection({
 export function SettingsScreen({
   payload,
   sync,
+  resetKey = 0,
   onReplacePayload,
   onUpdateSettings,
   onUpdateSync,
@@ -187,6 +189,12 @@ export function SettingsScreen({
   const [driveStatusMsg, setDriveStatusMsg] = useState<string | null>(null);
   const [driveErrorMsg, setDriveErrorMsg] = useState<string | null>(null);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (resetKey > 0) {
+      setOpenSections({});
+    }
+  }, [resetKey]);
   const [updateChecking, setUpdateChecking] = useState(false);
   const [updateResult, setUpdateResult] = useState<AppUpdateInfo | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);

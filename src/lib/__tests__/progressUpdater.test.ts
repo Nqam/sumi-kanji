@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyBackup } from '../../types/kanji';
-import { recordTaskOutcome } from '../progressUpdater';
+import { getLocalDateKey, recordTaskOutcome } from '../progressUpdater';
 
 describe('progressUpdater mastery rule', () => {
   it('promotes kanji to mastered only after 3 unassisted draws at 85%+', () => {
@@ -24,6 +24,10 @@ describe('progressUpdater mastery rule', () => {
     payload = recordTaskOutcome(payload, '日', 'draw', true, 92, false, true);
     expect(payload.progress['日'].status).toBe('mastered');
     expect(payload.progress['日'].masteryDraws).toBe(3);
+
+    const today = getLocalDateKey();
+    expect(payload.stats.daily[today].studiedKanji).toContain('日');
+    expect(payload.stats.daily[today].masteredKanji).toContain('日');
   });
 
   it('keeps known status unchanged even after 3 unassisted 90%+ draws', () => {

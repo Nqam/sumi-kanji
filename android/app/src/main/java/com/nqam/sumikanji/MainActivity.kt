@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -34,7 +33,6 @@ import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.core.view.doOnLayout
 import androidx.webkit.WebViewAssetLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -163,7 +161,6 @@ class MainActivity : AppCompatActivity() {
 
         configureWebView()
         setupBackNavigation()
-        applyEdgeGestureExclusion()
         handleOAuthIntent(intent)
 
         webView.loadUrl("https://appassets.androidplatform.net/sumi-kanji/index.html")
@@ -299,34 +296,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupBackNavigation() {
-        // Never allow Android/Samsung left-or-right edge-swipe back gesture to exit the app
+        // Intercept left/right edge-swipe back gestures for in-app navigation without exiting the app
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (webView.canGoBack()) {
                     webView.goBack()
+                } else {
+                    webView.evaluateJavascript(
+                        "window.__sumiHandleBack && window.__sumiHandleBack();",
+                        null
+                    )
                 }
             }
         })
-    }
-
-    private fun applyEdgeGestureExclusion() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
-        rootContainer.doOnLayout { v ->
-            val density = resources.displayMetrics.density
-            val edgeWidth = (36 * density).toInt()
-            val bandHeight = minOf(v.height, (200 * density).toInt())
-            val top = ((v.height - bandHeight) / 2).coerceAtLeast(0)
-            val bottom = (top + bandHeight).coerceAtMost(v.height)
-            if (v.width > edgeWidth * 2 && bottom > top) {
-                ViewCompat.setSystemGestureExclusionRects(
-                    v,
-                    listOf(
-                        Rect(0, top, edgeWidth, bottom),
-                        Rect(v.width - edgeWidth, top, v.width, bottom)
-                    )
-                )
-            }
-        }
     }
 
     private fun takePersistableRwPermission(uri: Uri) {

@@ -142,12 +142,24 @@ export function mergeBackups(primary: BackupPayload, secondary: BackupPayload): 
   for (const [date, dStat] of Object.entries(primary.stats.daily)) {
     const sStat = mergedDaily[date];
     if (!sStat) {
-      mergedDaily[date] = { ...dStat };
+      mergedDaily[date] = {
+        ...dStat,
+        ...(dStat.studiedKanji ? { studiedKanji: [...dStat.studiedKanji] } : {}),
+        ...(dStat.masteredKanji ? { masteredKanji: [...dStat.masteredKanji] } : {}),
+      };
     } else {
+      const studiedUnion = Array.from(
+        new Set([...(sStat.studiedKanji ?? []), ...(dStat.studiedKanji ?? [])])
+      );
+      const masteredUnion = Array.from(
+        new Set([...(sStat.masteredKanji ?? []), ...(dStat.masteredKanji ?? [])])
+      );
       mergedDaily[date] = {
         tasks: Math.max(dStat.tasks, sStat.tasks),
         correct: Math.max(dStat.correct, sStat.correct),
         lessons: Math.max(dStat.lessons, sStat.lessons),
+        ...(studiedUnion.length > 0 ? { studiedKanji: studiedUnion } : {}),
+        ...(masteredUnion.length > 0 ? { masteredKanji: masteredUnion } : {}),
       };
     }
   }

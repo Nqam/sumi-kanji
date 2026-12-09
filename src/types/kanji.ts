@@ -40,6 +40,8 @@ export interface DailyStat {
   tasks: number;
   correct: number;
   lessons: number;
+  studiedKanji?: string[];
+  masteredKanji?: string[];
 }
 
 export interface GlobalStats {
