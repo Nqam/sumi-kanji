@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { createEmptyBackup, DEFAULT_SETTINGS, type KanjiProgress } from '../../types/kanji';
 import { getDisplayStreak, getLocalDateKey } from '../progressUpdater';
 import { normalizeBackupPayload } from '../storage';
-import { mergeBackups, persistProgressChange, restoreImportedBackup, type SyncStatusState } from '../syncManager';
+import {
+  applySyncPatch,
+  getDriveHeaderStatus,
+  mergeBackups,
+  persistProgressChange,
+  restoreImportedBackup,
+  type SyncStatusState,
+} from '../syncManager';
 
 function makeProg(status: KanjiProgress['status'], updatedAt: number): KanjiProgress {
   return {
@@ -270,5 +277,37 @@ describe('syncManager mergeBackups', () => {
     expect(merged.stats.totalCorrect).toBe(15);
     expect(merged.stats.daily['2026-12-09'].tasks).toBe(8);
     expect(merged.stats.daily['2026-12-09'].correct).toBe(8);
+  });
+
+  it('clears driveOffline on connect and transitions Drive header status cleanly', () => {
+    const coldStart: SyncStatusState = {
+      localFileStatus: 'none',
+      localFileName: '',
+      localLastSynced: null,
+      driveConnected: false,
+      driveOffline: true,
+      driveFileName: 'sumi-kanji-backup.json',
+      driveLastSynced: null,
+      drivePending: true,
+      lastError: null,
+    };
+    expect(getDriveHeaderStatus(coldStart, true, true, true)).toBe('unavailable');
+
+    const connected = applySyncPatch(coldStart, {
+      driveConnected: true,
+      driveLastSynced: 12345,
+      drivePending: false,
+    });
+    expect(connected.driveOffline).toBe(false);
+    expect(getDriveHeaderStatus(connected, true, true, true)).toBe('connected');
+    expect(getDriveHeaderStatus(connected, false, true, true)).toBe('unavailable');
+
+    const disconnected = applySyncPatch(connected, {
+      driveConnected: false,
+      driveOffline: false,
+      drivePending: false,
+      driveLastSynced: null,
+    });
+    expect(getDriveHeaderStatus(disconnected, true, true, false)).toBe('hidden');
   });
 });

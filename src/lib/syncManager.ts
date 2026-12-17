@@ -48,6 +48,36 @@ function getPendingDriveFlag(): boolean {
   }
 }
 
+export function clearPendingDriveFlag(): void {
+  setPendingDriveFlag(false);
+}
+
+export function applySyncPatch(
+  prev: SyncStatusState,
+  patch: Partial<SyncStatusState>
+): SyncStatusState {
+  const next: SyncStatusState = { ...prev, ...patch };
+  if (patch.driveConnected === true && patch.driveOffline === undefined) {
+    next.driveOffline = false;
+  }
+  return next;
+}
+
+export function getDriveHeaderStatus(
+  sync: Pick<SyncStatusState, 'driveConnected' | 'driveOffline'>,
+  isOnline: boolean,
+  hasClientId: boolean,
+  wasPreviouslyConnected: boolean
+): 'connected' | 'unavailable' | 'hidden' {
+  if (sync.driveConnected && isOnline && !sync.driveOffline) {
+    return 'connected';
+  }
+  if (hasClientId && (sync.driveConnected || sync.driveOffline || wasPreviouslyConnected)) {
+    return 'unavailable';
+  }
+  return 'hidden';
+}
+
 function isNavigatorOnline(): boolean {
   return typeof navigator === 'undefined' ? true : navigator.onLine;
 }

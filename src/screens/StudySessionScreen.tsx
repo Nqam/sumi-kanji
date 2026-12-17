@@ -438,12 +438,14 @@ export function StudySessionScreen({
                   <Cloud size={15} />
                   <span>Google Диск</span>
                 </span>
-                <span className={sync.driveConnected ? 'pill success' : 'pill'}>
-                  {sync.driveConnected
+                <span className={sync.driveConnected && !sync.driveOffline ? 'pill success' : 'pill'}>
+                  {sync.driveConnected && !sync.driveOffline
                     ? sync.drivePending
                       ? 'В очереди'
                       : 'Синхронизирован'
-                    : 'Не подключён'}
+                    : sync.driveOffline
+                      ? 'Недоступен'
+                      : 'Не подключён'}
                 </span>
               </div>
             </div>

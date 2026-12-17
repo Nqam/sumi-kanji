@@ -22,7 +22,7 @@ import {
   recordTaskOutcome,
   setKanjiStatus,
 } from './lib/progressUpdater';
-import { isDrivePreviouslyConnected } from './lib/googleDriveSync';
+import { getCachedDriveToken, isDrivePreviouslyConnected } from './lib/googleDriveSync';
 import { androidSetSystemBarTheme, isAndroidApp } from './lib/androidBridge';
 import {
   checkForAppUpdate,
@@ -33,7 +33,9 @@ import {
 import { UpdateModal } from './components/UpdateModal';
 import { MiniGameSetupModal } from './components/MiniGameSetupModal';
 import {
+  applySyncPatch,
   flushPendingDriveSync,
+  getDriveHeaderStatus,
   initializeSync,
   loadSavedLocalLastSynced,
   mergeBackups,
@@ -82,11 +84,12 @@ export function App() {
     const driveConfigured = Boolean(
       initial.settings.googleClientId && isDrivePreviouslyConnected()
     );
+    const hasCachedToken = Boolean(getCachedDriveToken());
     return {
       localFileStatus: 'none',
       localFileName: initial.settings.localFileName,
       localLastSynced: hasFile ? loadSavedLocalLastSynced() : null,
-      driveConnected: false,
+      driveConnected: hasCachedToken && online,
       driveOffline: driveConfigured && !online,
       driveFileName: initial.settings.driveFileName,
       driveLastSynced: null,
@@ -260,7 +263,19 @@ export function App() {
       const merged = mergeBackups(loaded, payloadRef.current);
       payloadRef.current = merged;
       setPayload(merged);
-      setSync(syncState);
+      setSync((prev) => {
+        if (prev.driveConnected && !prev.driveOffline && !syncState.driveConnected) {
+          return {
+            ...syncState,
+            driveConnected: prev.driveConnected,
+            driveOffline: false,
+            driveLastSynced: prev.driveLastSynced,
+            driveFileName: prev.driveFileName || syncState.driveFileName,
+            drivePending: prev.drivePending,
+          };
+        }
+        return syncState;
+      });
     });
 
     if (typeof navigator === 'undefined' || navigator.onLine !== false) {
@@ -277,7 +292,10 @@ export function App() {
   }, []);
 
   const updateSyncPatch = useCallback((patch: Partial<SyncStatusState>) => {
-    setSync((prev) => ({ ...prev, ...patch }));
+    if (patch.driveConnected === true && patch.driveOffline !== true) {
+      setIsOnline(true);
+    }
+    setSync((prev) => applySyncPatch(prev, patch));
   }, []);
 
   // Auto-flush Drive when back online or when app moves to background, and track offline state
@@ -622,32 +640,41 @@ export function App() {
               Файл ✓
             </button>
           )}
-          {sync.driveConnected && isOnline && !sync.driveOffline ? (
-            <button
-              type="button"
-              className="pill learning"
-              style={{ fontSize: 11, cursor: 'pointer', border: 'none' }}
-              onClick={() => setTab('settings')}
-              title="Google Диск синхронизирован"
-            >
-              Диск ✓
-            </button>
-          ) : (
-            Boolean(
-              payload.settings.googleClientId &&
-                (sync.driveConnected || sync.driveOffline || isDrivePreviouslyConnected())
-            ) && (
-              <button
-                type="button"
-                className="pill"
-                style={{ fontSize: 11, cursor: 'pointer', border: 'none' }}
-                onClick={() => setTab('settings')}
-                title="Google Диск недоступен — прогресс сохраняется локально"
-              >
-                Диск недоступен
-              </button>
-            )
-          )}
+          {(() => {
+            const driveStatus = getDriveHeaderStatus(
+              sync,
+              isOnline,
+              Boolean(payload.settings.googleClientId),
+              isDrivePreviouslyConnected()
+            );
+            if (driveStatus === 'connected') {
+              return (
+                <button
+                  type="button"
+                  className="pill learning"
+                  style={{ fontSize: 11, cursor: 'pointer', border: 'none' }}
+                  onClick={() => setTab('settings')}
+                  title="Google Диск синхронизирован"
+                >
+                  Диск ✓
+                </button>
+              );
+            }
+            if (driveStatus === 'unavailable') {
+              return (
+                <button
+                  type="button"
+                  className="pill"
+                  style={{ fontSize: 11, cursor: 'pointer', border: 'none' }}
+                  onClick={() => setTab('settings')}
+                  title="Google Диск недоступен — прогресс сохраняется локально"
+                >
+                  Диск недоступен
+                </button>
+              );
+            }
+            return null;
+          })()}
           {!isAndroidApp() && (
             <button
               type="button"

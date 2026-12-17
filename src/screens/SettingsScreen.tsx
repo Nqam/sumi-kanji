@@ -50,6 +50,7 @@ import {
   type DriveFolder,
 } from '../lib/googleDriveSync';
 import {
+  clearPendingDriveFlag,
   mergeBackups,
   restoreImportedBackup,
   saveLocalLastSynced,
@@ -425,13 +426,16 @@ export function SettingsScreen({
         ...current,
         settings: {
           ...current.settings,
+          googleClientId: effectiveClientId,
           driveFileId: ref.id,
           driveFileName: ref.name,
         },
       };
       await onReplacePayload(current, { skipDrive: true });
+      clearPendingDriveFlag();
       onUpdateSync({
         driveConnected: true,
+        driveOffline: false,
         driveFileName: ref.name,
         driveLastSynced: Date.now(),
         drivePending: false,
@@ -463,6 +467,11 @@ export function SettingsScreen({
       ]);
       setFolders(folderList);
       setDriveFiles(fileList);
+      onUpdateSync({
+        driveConnected: true,
+        driveOffline: false,
+        lastError: null,
+      });
     } catch (err) {
       setDriveErrorMsg(err instanceof Error ? err.message : 'Не удалось загрузить папки');
     } finally {
@@ -515,8 +524,10 @@ export function SettingsScreen({
         },
       };
       await onReplacePayload(finalPayload, { skipDrive: true });
+      clearPendingDriveFlag();
       onUpdateSync({
         driveConnected: true,
+        driveOffline: false,
         driveFileName: ref.name,
         driveLastSynced: Date.now(),
         drivePending: false,
@@ -935,11 +946,19 @@ export function SettingsScreen({
         iconColor="var(--learning)"
         title="Google Диск"
         summary={
-          sync.driveConnected ? `Папка: ${s.driveFolderName}` : 'Облачная синхронизация бэкапа'
+          sync.driveConnected && !sync.driveOffline
+            ? `Папка: ${s.driveFolderName}`
+            : sync.driveOffline
+              ? 'Нет связи с Google Диском'
+              : 'Облачная синхронизация бэкапа'
         }
         badge={
-          <span className={`pill ${sync.driveConnected ? 'success' : ''}`}>
-            {sync.driveConnected ? `Подключён (${formatTime(sync.driveLastSynced)})` : 'Отключён'}
+          <span className={`pill ${sync.driveConnected && !sync.driveOffline ? 'success' : ''}`}>
+            {sync.driveConnected && !sync.driveOffline
+              ? `Подключён (${formatTime(sync.driveLastSynced)})`
+              : sync.driveOffline
+                ? 'Недоступен'
+                : 'Отключён'}
           </span>
         }
         open={Boolean(openSections.drive)}
@@ -1202,7 +1221,14 @@ export function SettingsScreen({
                 className="btn btn-secondary btn-sm"
                 onClick={() => {
                   disconnectDrive();
-                  onUpdateSync({ driveConnected: false });
+                  clearPendingDriveFlag();
+                  onUpdateSync({
+                    driveConnected: false,
+                    driveOffline: false,
+                    drivePending: false,
+                    driveLastSynced: null,
+                    lastError: null,
+                  });
                 }}
               >
                 Отключить
