@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useDeferredValue, useMemo, useState, type CSSProperties } from 'react';
 import { ArrowLeft, CheckCircle2, Play, Search } from 'lucide-react';
 import type { KanjiEntry, KanjiProgress, KanjiStatus } from '../types/kanji';
 import { computeGroupProgress, type KanjiGroup } from '../lib/groups';
@@ -26,6 +26,7 @@ export function GroupDetailScreen({
   onQuickToggleKnown,
 }: GroupDetailScreenProps) {
   const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [quickKnownMode, setQuickKnownMode] = useState(false);
 
@@ -33,7 +34,8 @@ export function GroupDetailScreen({
   const stat = useMemo(() => computeGroupProgress(groupItems, progress), [groupItems, progress]);
 
   const filteredItems = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
+    const qPlain = q.replace(/[.-]/g, '');
     return groupItems.filter((item) => {
       const st: KanjiStatus = progress[item.k]?.status ?? 'new';
       if (filter !== 'all' && st !== filter) return false;
@@ -42,11 +44,11 @@ export function GroupDetailScreen({
         item.k.includes(q) ||
         item.ru.some((r) => r.toLowerCase().includes(q)) ||
         item.en.some((e) => e.toLowerCase().includes(q)) ||
-        item.on.some((o) => o.includes(q)) ||
-        item.kun.some((k) => k.includes(q))
+        item.on.some((o) => o.includes(q) || o.replace(/[.-]/g, '').includes(qPlain)) ||
+        item.kun.some((k) => k.includes(q) || k.replace(/[.-]/g, '').includes(qPlain))
       );
     });
-  }, [groupItems, progress, filter, query]);
+  }, [groupItems, progress, filter, deferredQuery]);
 
   const handleTileClick = (item: KanjiEntry) => {
     if (quickKnownMode) {

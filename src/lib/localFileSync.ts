@@ -82,6 +82,16 @@ export async function requestHandlePermission(): Promise<boolean> {
   return res === 'granted';
 }
 
+function parseBackupJson(text: string): BackupPayload | null {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new Error('Файл повреждён или не является корректным JSON.');
+  }
+  return normalizeBackupPayload(json);
+}
+
 export async function readLocalFile(): Promise<{
   payload: BackupPayload | null;
   fileName: string;
@@ -92,7 +102,7 @@ export async function readLocalFile(): Promise<{
     if (!res.content || !res.content.trim()) {
       return { payload: null, fileName: res.fileName };
     }
-    const parsed = normalizeBackupPayload(JSON.parse(res.content));
+    const parsed = parseBackupJson(res.content);
     return { payload: parsed, fileName: res.fileName };
   }
   const handle = (await loadFileHandle()) as HandleWithPermissions | null;
@@ -107,7 +117,7 @@ export async function readLocalFile(): Promise<{
   if (!text.trim()) {
     return { payload: null, fileName: handle.name };
   }
-  const parsed = normalizeBackupPayload(JSON.parse(text));
+  const parsed = parseBackupJson(text);
   return { payload: parsed, fileName: handle.name };
 }
 
@@ -130,8 +140,13 @@ async function performWriteLocalFile(payload: BackupPayload): Promise<string | n
   if (perm !== 'granted') return null;
 
   const writable = await handle.createWritable();
-  await writable.write(JSON.stringify(payload, null, 2));
-  await writable.close();
+  try {
+    await writable.write(JSON.stringify(payload, null, 2));
+    await writable.close();
+  } catch (err) {
+    await writable.abort().catch(() => {});
+    throw err;
+  }
   return handle.name;
 }
 
@@ -184,9 +199,7 @@ export async function chooseNewLocalFile(payload: BackupPayload): Promise<string
     ],
   });
   await saveFileHandle(handle);
-  const writable = await handle.createWritable();
-  await writable.write(JSON.stringify(payload, null, 2));
-  await writable.close();
+  await writeLocalFile(payload);
   return handle.name;
 }
 
@@ -197,9 +210,10 @@ export async function openExistingLocalFile(): Promise<{
   if (isAndroidApp()) {
     const res = await androidPickOpenBackupFile();
     const parsed =
-      res.content && res.content.trim()
-        ? normalizeBackupPayload(JSON.parse(res.content))
-        : null;
+      res.content && res.content.trim() ? parseBackupJson(res.content) : null;
+    if (res.content && res.content.trim() && !parsed) {
+      throw new Error('Неверный формат файла резервной копии Sumi.');
+    }
     return { payload: parsed, fileName: res.fileName };
   }
   const w = window as FilePickerWindow;
@@ -215,10 +229,13 @@ export async function openExistingLocalFile(): Promise<{
       },
     ],
   });
-  await saveFileHandle(handle);
   const file = await handle.getFile();
   const text = await file.text();
-  const parsed = text.trim() ? normalizeBackupPayload(JSON.parse(text)) : null;
+  const parsed = text.trim() ? parseBackupJson(text) : null;
+  if (text.trim() && !parsed) {
+    throw new Error('Неверный формат файла резервной копии Sumi.');
+  }
+  await saveFileHandle(handle);
   return { payload: parsed, fileName: handle.name };
 }
 
@@ -239,12 +256,12 @@ export function exportBackupDownload(payload: BackupPayload, fileName = 'sumi-ka
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export async function importBackupFromFile(file: File): Promise<BackupPayload> {
   const text = await file.text();
-  const parsed = normalizeBackupPayload(JSON.parse(text));
+  const parsed = parseBackupJson(text);
   if (!parsed) {
     throw new Error('Неверный формат файла резервной копии Sumi.');
   }

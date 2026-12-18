@@ -16,8 +16,11 @@ const STATE_KEY = 'backup-payload';
 const HANDLE_KEY = 'backup-file';
 const LS_FALLBACK_KEY = 'sumi-kanji-backup-v1';
 
+let cachedDbPromise: Promise<IDBDatabase> | null = null;
+
 function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (cachedDbPromise) return cachedDbPromise;
+  cachedDbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -28,42 +31,61 @@ function openDb(): Promise<IDBDatabase> {
         db.createObjectStore(STORE_HANDLES);
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => {
+        cachedDbPromise = null;
+      };
+      db.onversionchange = () => {
+        db.close();
+        cachedDbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      cachedDbPromise = null;
+      reject(req.error);
+    };
   });
+  return cachedDbPromise;
 }
 
 function normalizeStatus(st: unknown): KanjiStatus {
   return st === 'learning' || st === 'mastered' || st === 'known' ? st : 'new';
 }
 
+function nonNegInt(val: unknown, fallback = 0): number {
+  return typeof val === 'number' && Number.isFinite(val) && val >= 0 ? val : fallback;
+}
+
 function sanitizeKanjiProgress(raw: unknown): KanjiProgress | null {
-  if (!raw || typeof raw !== 'object') return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const p = raw as Partial<KanjiProgress>;
   return {
     ...(raw as Record<string, unknown>),
     status: normalizeStatus(p.status),
-    drawAttempts: typeof p.drawAttempts === 'number' && Number.isFinite(p.drawAttempts) ? p.drawAttempts : 0,
-    drawSuccess: typeof p.drawSuccess === 'number' && Number.isFinite(p.drawSuccess) ? p.drawSuccess : 0,
-    drawBestScore: typeof p.drawBestScore === 'number' && Number.isFinite(p.drawBestScore) ? p.drawBestScore : 0,
-    quizAttempts: typeof p.quizAttempts === 'number' && Number.isFinite(p.quizAttempts) ? p.quizAttempts : 0,
-    quizSuccess: typeof p.quizSuccess === 'number' && Number.isFinite(p.quizSuccess) ? p.quizSuccess : 0,
-    streak: typeof p.streak === 'number' && Number.isFinite(p.streak) ? p.streak : 0,
-    masteryDraws: typeof p.masteryDraws === 'number' && Number.isFinite(p.masteryDraws) ? p.masteryDraws : 0,
-    lastReviewed: typeof p.lastReviewed === 'number' && Number.isFinite(p.lastReviewed) ? p.lastReviewed : 0,
-    updatedAt: typeof p.updatedAt === 'number' && Number.isFinite(p.updatedAt) ? p.updatedAt : 0,
+    drawAttempts: nonNegInt(p.drawAttempts),
+    drawSuccess: nonNegInt(p.drawSuccess),
+    drawBestScore: Math.min(100, nonNegInt(p.drawBestScore)),
+    quizAttempts: nonNegInt(p.quizAttempts),
+    quizSuccess: nonNegInt(p.quizSuccess),
+    streak: nonNegInt(p.streak),
+    masteryDraws: nonNegInt(p.masteryDraws),
+    lastReviewed: nonNegInt(p.lastReviewed),
+    updatedAt: nonNegInt(p.updatedAt),
   };
 }
 
 function sanitizeDailyStat(raw: unknown): DailyStat {
-  if (!raw || typeof raw !== 'object') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { tasks: 0, correct: 0, lessons: 0 };
   }
   const d = raw as Partial<DailyStat>;
+  const tasks = nonNegInt(d.tasks);
   return {
-    tasks: typeof d.tasks === 'number' && Number.isFinite(d.tasks) ? d.tasks : 0,
-    correct: typeof d.correct === 'number' && Number.isFinite(d.correct) ? d.correct : 0,
-    lessons: typeof d.lessons === 'number' && Number.isFinite(d.lessons) ? d.lessons : 0,
+    tasks,
+    correct: Math.min(tasks, nonNegInt(d.correct)),
+    lessons: nonNegInt(d.lessons),
     ...(Array.isArray(d.studiedKanji)
       ? { studiedKanji: d.studiedKanji.filter((x): x is string => typeof x === 'string') }
       : {}),
@@ -74,37 +96,61 @@ function sanitizeDailyStat(raw: unknown): DailyStat {
 }
 
 export function normalizeBackupPayload(raw: unknown): BackupPayload | null {
-  if (!raw || typeof raw !== 'object') return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Partial<BackupPayload>;
-  if (obj.app !== 'sumi-kanji' && typeof obj.progress !== 'object') return null;
+  const hasValidProgressObj =
+    Boolean(obj.progress) && typeof obj.progress === 'object' && !Array.isArray(obj.progress);
+  if (obj.app !== 'sumi-kanji' && !hasValidProgressObj) return null;
 
   const cleanProgress: Record<string, KanjiProgress> = {};
-  if (obj.progress && typeof obj.progress === 'object') {
-    for (const [k, v] of Object.entries(obj.progress)) {
+  if (hasValidProgressObj) {
+    for (const [k, v] of Object.entries(obj.progress!)) {
       const sanitized = sanitizeKanjiProgress(v);
       if (sanitized) cleanProgress[k] = sanitized;
     }
   }
 
   const cleanDaily: Record<string, DailyStat> = {};
-  if (obj.stats?.daily && typeof obj.stats.daily === 'object') {
+  if (obj.stats?.daily && typeof obj.stats.daily === 'object' && !Array.isArray(obj.stats.daily)) {
     for (const [date, dVal] of Object.entries(obj.stats.daily)) {
       cleanDaily[date] = sanitizeDailyStat(dVal);
     }
   }
 
+  const rawStats =
+    obj.stats && typeof obj.stats === 'object' && !Array.isArray(obj.stats)
+      ? (obj.stats as Partial<BackupPayload['stats']>)
+      : {};
+  const totalTasks = nonNegInt(rawStats.totalTasks);
+  const drawAttempts = nonNegInt(rawStats.drawAttempts);
+  const quizAttempts = nonNegInt(rawStats.quizAttempts);
+
   return {
     version: 1,
     app: 'sumi-kanji',
-    updatedAt: typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt) ? obj.updatedAt : Date.now(),
-    ...(typeof obj.resetAt === 'number' && Number.isFinite(obj.resetAt) ? { resetAt: obj.resetAt } : {}),
+    updatedAt: nonNegInt(obj.updatedAt, 0),
+    ...(typeof obj.resetAt === 'number' && Number.isFinite(obj.resetAt) && obj.resetAt > 0
+      ? { resetAt: obj.resetAt }
+      : {}),
     settings: {
       ...DEFAULT_SETTINGS,
-      ...(obj.settings && typeof obj.settings === 'object' ? obj.settings : {}),
+      ...(obj.settings && typeof obj.settings === 'object' && !Array.isArray(obj.settings)
+        ? obj.settings
+        : {}),
     },
     stats: {
       ...DEFAULT_STATS,
-      ...(obj.stats && typeof obj.stats === 'object' ? obj.stats : {}),
+      ...rawStats,
+      totalTasks,
+      totalCorrect: Math.min(totalTasks, nonNegInt(rawStats.totalCorrect)),
+      totalLessons: nonNegInt(rawStats.totalLessons),
+      drawAttempts,
+      drawSuccess: Math.min(drawAttempts, nonNegInt(rawStats.drawSuccess)),
+      quizAttempts,
+      quizSuccess: Math.min(quizAttempts, nonNegInt(rawStats.quizSuccess)),
+      currentStreak: nonNegInt(rawStats.currentStreak),
+      bestStreak: nonNegInt(rawStats.bestStreak),
+      blitzBestScore: nonNegInt(rawStats.blitzBestScore),
       daily: cleanDaily,
     },
     progress: cleanProgress,
@@ -158,9 +204,10 @@ export async function saveLocalState(payload: BackupPayload): Promise<void> {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_STATE, 'readwrite');
-      const req = tx.objectStore(STORE_STATE).put(payload, STATE_KEY);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
+      tx.objectStore(STORE_STATE).put(payload, STATE_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
     });
   } catch {
     // ignore IDB errors
@@ -173,9 +220,11 @@ export async function saveFileHandle(handle: FileSystemFileHandle | null): Promi
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_HANDLES, 'readwrite');
     const store = tx.objectStore(STORE_HANDLES);
-    const req = handle ? store.put(handle, HANDLE_KEY) : store.delete(HANDLE_KEY);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
+    if (handle) store.put(handle, HANDLE_KEY);
+    else store.delete(HANDLE_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
   });
 }
 

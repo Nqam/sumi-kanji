@@ -31,6 +31,27 @@ export function StepByStepCanvas({
   const errorStrokeRef = useRef<Point[] | null>(null);
   const activePointerId = useRef<number | null>(null);
   const errorTimerRef = useRef<number | null>(null);
+  const rectRef = useRef<{ left: number; top: number; width: number; height: number } | null>(
+    null
+  );
+  const colorsRef = useRef({ accent: '#C9382B', bad: '#C83E3B' });
+
+  const refreshColors = useCallback(() => {
+    const styles = getComputedStyle(document.documentElement);
+    colorsRef.current = {
+      accent: styles.getPropertyValue('--accent').trim() || '#C9382B',
+      bad: styles.getPropertyValue('--danger').trim() || '#C83E3B',
+    };
+  }, []);
+
+  const refreshRect = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const r = canvas.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      rectRef.current = { left: r.left, top: r.top, width: r.width, height: r.height };
+    }
+  }, []);
 
   const [stepIdx, setStepIdx] = useState(0);
   const [mistakes, setMistakes] = useState(0);
@@ -71,7 +92,10 @@ export function StepByStepCanvas({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const rect = canvas.getBoundingClientRect();
+    const rect = rectRef.current ?? canvas.getBoundingClientRect();
+    if (!rectRef.current && rect.width > 0 && rect.height > 0) {
+      rectRef.current = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    }
     const dpr = window.devicePixelRatio || 1;
     const targetW = Math.round(rect.width * dpr);
     const targetH = Math.round(rect.height * dpr);
@@ -85,9 +109,7 @@ export function StepByStepCanvas({
     ctx.clearRect(0, 0, rect.width, rect.height);
 
     const scale = rect.width / VIEWBOX;
-    const styles = getComputedStyle(document.documentElement);
-    const accentColor = styles.getPropertyValue('--accent').trim() || '#C9382B';
-    const badColor = styles.getPropertyValue('--danger').trim() || '#C83E3B';
+    const { accent: accentColor, bad: badColor } = colorsRef.current;
 
     const drawPts = (pts: Point[], color: string) => {
       if (pts.length === 0) return;
@@ -127,13 +149,42 @@ export function StepByStepCanvas({
   }, [redraw, stepIdx, feedback, doneResult]);
 
   useEffect(() => {
-    const onResize = () => redraw();
+    refreshColors();
+    refreshRect();
+    const onResize = () => {
+      refreshRect();
+      redraw();
+    };
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [redraw]);
+    const canvas = canvasRef.current;
+    const ro =
+      typeof ResizeObserver !== 'undefined' && canvas
+        ? new ResizeObserver(() => {
+            refreshRect();
+            redraw();
+          })
+        : null;
+    if (ro && canvas) ro.observe(canvas);
+    const mo =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(() => {
+            refreshColors();
+            redraw();
+          })
+        : null;
+    mo?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
+    return () => {
+      window.removeEventListener('resize', onResize);
+      ro?.disconnect();
+      mo?.disconnect();
+    };
+  }, [redraw, refreshColors, refreshRect]);
 
   const toViewBoxPoint = (e: React.PointerEvent<HTMLCanvasElement>): Point => {
-    const rect = e.currentTarget.getBoundingClientRect();
+    const rect = rectRef.current ?? e.currentTarget.getBoundingClientRect();
     return {
       x: Math.max(0, Math.min(VIEWBOX, ((e.clientX - rect.left) / rect.width) * VIEWBOX)),
       y: Math.max(0, Math.min(VIEWBOX, ((e.clientY - rect.top) / rect.height) * VIEWBOX)),
@@ -143,6 +194,8 @@ export function StepByStepCanvas({
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (doneResult || stepIdx >= expectedPaths.length) return;
     if (activePointerId.current !== null) return;
+    refreshRect();
+    refreshColors();
     e.currentTarget.setPointerCapture(e.pointerId);
     activePointerId.current = e.pointerId;
     errorStrokeRef.current = null;
@@ -165,7 +218,7 @@ export function StepByStepCanvas({
     activePointerId.current = null;
     const drawn = activeStrokeRef.current;
     activeStrokeRef.current = null;
-    if (!drawn || drawn.length === 0 || stepIdx >= expectedPaths.length) {
+    if (e.type === 'pointercancel' || !drawn || drawn.length === 0 || stepIdx >= expectedPaths.length) {
       redraw();
       return;
     }

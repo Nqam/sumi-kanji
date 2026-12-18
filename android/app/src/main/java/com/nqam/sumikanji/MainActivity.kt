@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -38,6 +39,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -46,6 +48,7 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : AppCompatActivity() {
 
@@ -63,6 +66,8 @@ class MainActivity : AppCompatActivity() {
     private var pendingOAuthCallbackId: String? = null
     private var pendingOAuthState: String? = null
     private var oauthInFlight = false
+    private var pendingOAuthTimeoutRunnable: Runnable? = null
+    private val apkDownloadInFlight = AtomicBoolean(false)
 
     private val openDocumentLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -136,8 +141,11 @@ class MainActivity : AppCompatActivity() {
             ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
 
+        val isNightMode =
+            (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
         rootContainer = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#FAF8F5"))
+            setBackgroundColor(Color.parseColor(if (isNightMode) "#131316" else "#FAF8F5"))
         }
         webView = WebView(this)
         rootContainer.addView(
@@ -151,7 +159,8 @@ class MainActivity : AppCompatActivity() {
 
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
             insets
         }
 
@@ -174,18 +183,20 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (oauthInFlight && pendingOAuthCallbackId != null) {
-            rootContainer.postDelayed({
-                if (oauthInFlight && pendingOAuthCallbackId != null) {
-                    val cbId = pendingOAuthCallbackId
+        val expectedCbId = pendingOAuthCallbackId
+        if (oauthInFlight && expectedCbId != null) {
+            pendingOAuthTimeoutRunnable?.let { rootContainer.removeCallbacks(it) }
+            val runnable = Runnable {
+                if (oauthInFlight && pendingOAuthCallbackId == expectedCbId) {
                     pendingOAuthCallbackId = null
                     pendingOAuthState = null
                     oauthInFlight = false
-                    if (cbId != null) {
-                        dispatchCallback(cbId, false, errorJson("Вход в Google отменён"))
-                    }
+                    pendingOAuthTimeoutRunnable = null
+                    dispatchCallback(expectedCbId, false, errorJson("Вход в Google отменён"))
                 }
-            }, 1000L)
+            }
+            pendingOAuthTimeoutRunnable = runnable
+            rootContainer.postDelayed(runnable, 1000L)
         }
     }
 
@@ -240,8 +251,14 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 webFileChooserCallback?.onReceiveValue(null)
                 webFileChooserCallback = filePathCallback
-                webFileChooserLauncher.launch(arrayOf("application/json", "*/*"))
-                return true
+                return try {
+                    webFileChooserLauncher.launch(arrayOf("application/json", "*/*"))
+                    true
+                } catch (_: Exception) {
+                    webFileChooserCallback = null
+                    filePathCallback.onReceiveValue(null)
+                    false
+                }
             }
 
             override fun onCreateWindow(
@@ -265,9 +282,12 @@ class MainActivity : AppCompatActivity() {
                         val host = req.url.host ?: ""
                         // Keep Google OAuth & auth hosts inside popup; send unrelated links to external browser
                         return if (
-                            host.endsWith("google.com") ||
-                            host.endsWith("googleapis.com") ||
-                            host.endsWith("gstatic.com") ||
+                            host == "google.com" ||
+                            host.endsWith(".google.com") ||
+                            host == "googleapis.com" ||
+                            host.endsWith(".googleapis.com") ||
+                            host == "gstatic.com" ||
+                            host.endsWith(".gstatic.com") ||
                             host == "appassets.androidplatform.net"
                         ) {
                             false
@@ -341,7 +361,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun hasPersistedPermission(uri: Uri): Boolean {
         val persisted = contentResolver.persistedUriPermissions
-        return persisted.any { it.uri == uri && it.isReadPermission }
+        return persisted.any { it.uri == uri && it.isReadPermission && it.isWritePermission }
     }
 
     private fun resolveDisplayName(uri: Uri): String {
@@ -382,6 +402,8 @@ class MainActivity : AppCompatActivity() {
         val data = intent?.data ?: return
         if (data.scheme != "sumikanji" || data.host != "oauth-callback") return
 
+        pendingOAuthTimeoutRunnable?.let { rootContainer.removeCallbacks(it) }
+        pendingOAuthTimeoutRunnable = null
         val cbId = pendingOAuthCallbackId
         val expectedState = pendingOAuthState
         pendingOAuthCallbackId = null
@@ -433,6 +455,7 @@ class MainActivity : AppCompatActivity() {
         val cbLiteral = JSONObject.quote(callbackId)
         val payloadLiteral = JSONObject.quote(payloadJson)
         runOnUiThread {
+            if (isDestroyed || isFinishing) return@runOnUiThread
             webView.evaluateJavascript(
                 "window.__sumiAndroidCallback && window.__sumiAndroidCallback($cbLiteral, $ok, $payloadLiteral);",
                 null
@@ -444,6 +467,7 @@ class MainActivity : AppCompatActivity() {
         val statusLiteral = JSONObject.quote(status)
         val msgLiteral = if (message != null) JSONObject.quote(message) else "undefined"
         runOnUiThread {
+            if (isDestroyed || isFinishing) return@runOnUiThread
             webView.evaluateJavascript(
                 "window.__sumiUpdateProgress && window.__sumiUpdateProgress($progress, $statusLiteral, $msgLiteral);",
                 null
@@ -456,6 +480,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        pendingOAuthTimeoutRunnable?.let { rootContainer.removeCallbacks(it) }
+        pendingOAuthTimeoutRunnable = null
         scope.cancel()
         webView.destroy()
         super.onDestroy()
@@ -539,6 +565,9 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun pickOpenBackupFile(callbackId: String) {
             runOnUiThread {
+                pendingOpenCallbackId?.let {
+                    dispatchCallback(it, false, errorJson("Выбор файла отменён"))
+                }
                 pendingOpenCallbackId = callbackId
                 openDocumentLauncher.launch(arrayOf("application/json", "*/*"))
             }
@@ -547,6 +576,9 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun pickCreateBackupFile(callbackId: String, jsonContent: String, suggestedName: String) {
             runOnUiThread {
+                pendingCreateCallbackId?.let {
+                    dispatchCallback(it, false, errorJson("Создание файла отменено"))
+                }
                 pendingCreateCallbackId = callbackId
                 pendingCreateJson = jsonContent
                 createDocumentLauncher.launch(suggestedName.ifBlank { "sumi-kanji-backup.json" })
@@ -563,6 +595,11 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun startGoogleOAuth(callbackId: String, clientId: String) {
             runOnUiThread {
+                pendingOAuthTimeoutRunnable?.let { rootContainer.removeCallbacks(it) }
+                pendingOAuthTimeoutRunnable = null
+                pendingOAuthCallbackId?.let {
+                    dispatchCallback(it, false, errorJson("Вход в Google перезапущен"))
+                }
                 val state = UUID.randomUUID().toString()
                 pendingOAuthCallbackId = callbackId
                 pendingOAuthState = state
@@ -604,12 +641,20 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun downloadAndInstallApk(callbackId: String, apkUrl: String, fileName: String) {
+            if (!apkDownloadInFlight.compareAndSet(false, true)) {
+                dispatchCallback(callbackId, false, errorJson("Загрузка обновления уже выполняется"))
+                return
+            }
             scope.launch {
                 try {
                     val apkFile = withContext(Dispatchers.IO) {
                         val updatesDir = File(cacheDir, "updates").apply { mkdirs() }
-                        val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                        val targetFile = File(updatesDir, safeName.ifBlank { "sumi-update.apk" })
+                        updatesDir.listFiles()?.forEach { f ->
+                            if (f.isFile) f.delete()
+                        }
+                        val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "sumi-update.apk" }
+                        val targetFile = File(updatesDir, safeName)
+                        val partFile = File(updatesDir, "$safeName.part")
 
                         var currentUrl = apkUrl
                         var conn: HttpURLConnection? = null
@@ -625,17 +670,18 @@ class MainActivity : AppCompatActivity() {
                             if (code in 300..399) {
                                 val location = conn.getHeaderField("Location")
                                 conn.disconnect()
+                                conn = null
                                 if (location.isNullOrBlank()) {
                                     throw IllegalStateException("Пустой редирект при загрузке APK")
                                 }
-                                currentUrl = location
+                                currentUrl = URL(URL(currentUrl), location).toString()
                                 redirects += 1
                             } else {
                                 break
                             }
                         }
 
-                        val activeConn = conn ?: throw IllegalStateException("Ошибка соединения")
+                        val activeConn = conn ?: throw IllegalStateException("Слишком много редиректов при загрузке APK")
                         if (activeConn.responseCode !in 200..299) {
                             val code = activeConn.responseCode
                             activeConn.disconnect()
@@ -646,27 +692,37 @@ class MainActivity : AppCompatActivity() {
                         var downloaded = 0L
                         var lastPct = -1
 
-                        activeConn.inputStream.use { input ->
-                            FileOutputStream(targetFile).use { output ->
-                                val buffer = ByteArray(16 * 1024)
-                                while (true) {
-                                    val read = input.read(buffer)
-                                    if (read <= 0) break
-                                    output.write(buffer, 0, read)
-                                    downloaded += read
-                                    val pct = if (totalBytes > 0) {
-                                        ((downloaded * 100) / totalBytes).toInt().coerceIn(0, 100)
-                                    } else {
-                                        -1
-                                    }
-                                    if (pct != lastPct) {
-                                        lastPct = pct
-                                        dispatchUpdateProgress(pct, "downloading")
+                        try {
+                            activeConn.inputStream.use { input ->
+                                FileOutputStream(partFile).use { output ->
+                                    val buffer = ByteArray(16 * 1024)
+                                    while (true) {
+                                        coroutineContext.ensureActive()
+                                        val read = input.read(buffer)
+                                        if (read <= 0) break
+                                        output.write(buffer, 0, read)
+                                        downloaded += read
+                                        val pct = if (totalBytes > 0) {
+                                            ((downloaded * 100) / totalBytes).toInt().coerceIn(0, 100)
+                                        } else {
+                                            -1
+                                        }
+                                        if (pct != lastPct) {
+                                            lastPct = pct
+                                            dispatchUpdateProgress(pct, "downloading")
+                                        }
                                     }
                                 }
                             }
+                        } finally {
+                            activeConn.disconnect()
                         }
-                        activeConn.disconnect()
+
+                        if (targetFile.exists()) targetFile.delete()
+                        if (!partFile.renameTo(targetFile)) {
+                            partFile.delete()
+                            throw IllegalStateException("Не удалось сохранить файл APK")
+                        }
                         targetFile
                     }
 
@@ -687,6 +743,8 @@ class MainActivity : AppCompatActivity() {
                     val msg = e.message ?: "Не удалось загрузить обновление"
                     dispatchUpdateProgress(0, "error", msg)
                     dispatchCallback(callbackId, false, errorJson(msg))
+                } finally {
+                    apkDownloadInFlight.set(false)
                 }
             }
         }

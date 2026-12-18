@@ -78,4 +78,13 @@ describe('kanjiAccuracy', () => {
     expect(accuracyToSoften(100)).toBe(1);
     expect(accuracyToSoften(140)).toBe(1);
   });
+
+  it('clamps computeKanjiAccuracy percent to [0, 100] on corrupted counts', () => {
+    expect(
+      computeKanjiAccuracy(makeProgress({ drawAttempts: 2, drawSuccess: 5 })).percent,
+    ).toBe(100);
+    expect(
+      computeKanjiAccuracy(makeProgress({ drawAttempts: 4, drawSuccess: -2 })).percent,
+    ).toBe(0);
+  });
 });

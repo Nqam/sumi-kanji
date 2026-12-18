@@ -23,6 +23,8 @@
           --border: #2d2d35;
           --ink: #f3f1ec;
           --muted: #a19d94;
+          --success: #4ba877;
+          --danger: #f06a65;
         }
       }
       * {
@@ -229,16 +231,24 @@
                   setStatus('Вход выполнен! Возвращаемся в Sumi Kanji...', 'ok');
                   loginBtn.style.display = 'none';
                   showReturn(intentUrl, true);
-                  try {
-                    window.location.href = intentUrl;
-                  } catch (e) {
-                    window.location.href = schemeUrl;
-                  }
+                  window.location.href = intentUrl;
+                  window.setTimeout(function () {
+                    if (document.visibilityState === 'visible') {
+                      returnBtn.href = schemeUrl;
+                      window.location.href = schemeUrl;
+                    }
+                  }, 800);
                 } else {
                   var errCode = (resp && resp.error) || 'auth_cancelled';
                   setStatus('Ошибка авторизации: ' + errCode, 'err');
                   showReturn(buildIntentUrl({ error: errCode }), false);
                 }
+              },
+              error_callback: function (err) {
+                loginBtn.disabled = false;
+                var errType = (err && err.type) || 'popup_closed';
+                setStatus('Вход прерван (' + errType + '). Попробуйте ещё раз или вернитесь в приложение.', 'err');
+                showReturn(buildIntentUrl({ error: errType }), false);
               },
             });
             client.requestAccessToken({ prompt: 'consent' });

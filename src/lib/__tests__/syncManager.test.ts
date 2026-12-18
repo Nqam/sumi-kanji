@@ -310,4 +310,10 @@ describe('syncManager mergeBackups', () => {
     });
     expect(getDriveHeaderStatus(disconnected, true, true, false)).toBe('hidden');
   });
+
+  it('rejects malformed backup payloads with null or array progress', () => {
+    expect(normalizeBackupPayload({ progress: null })).toBeNull();
+    expect(normalizeBackupPayload({ progress: [] })).toBeNull();
+    expect(normalizeBackupPayload([])).toBeNull();
+  });
 });

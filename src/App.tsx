@@ -133,6 +133,7 @@ export function App() {
   const backupToastTimerRef = useRef<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
+  const [updateInstalling, setUpdateInstalling] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -145,7 +146,7 @@ export function App() {
   const handleAppBackRef = useRef<() => void>(() => {});
   handleAppBackRef.current = () => {
     if (updateInfo) {
-      setUpdateInfo(null);
+      if (!updateInstalling) setUpdateInfo(null);
       return;
     }
     if (selectedKanji) {
@@ -892,6 +893,7 @@ export function App() {
           info={updateInfo}
           onClose={() => setUpdateInfo(null)}
           onDismissVersion={dismissUpdateVersion}
+          onInstallingChange={setUpdateInstalling}
         />
       )}
     </div>

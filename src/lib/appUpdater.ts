@@ -37,6 +37,11 @@ export function normalizeVersion(version: string): string {
   return version.trim().replace(/^v/i, '').split('-')[0].split('+')[0];
 }
 
+function isPrerelease(version: string): boolean {
+  const cleaned = version.trim().replace(/^v/i, '').split('+')[0];
+  return cleaned.includes('-');
+}
+
 export function compareSemver(a: string, b: string): number {
   const partsA = normalizeVersion(a)
     .split('.')
@@ -51,6 +56,11 @@ export function compareSemver(a: string, b: string): number {
     if (va > vb) return 1;
     if (va < vb) return -1;
   }
+  const preA = isPrerelease(a);
+  const preB = isPrerelease(b);
+  if (preA !== preB) {
+    return preA ? -1 : 1;
+  }
   return 0;
 }
 
@@ -59,14 +69,17 @@ export function parseReleaseResponse(
   currentVersion = getCurrentAppVersion(),
 ): AppUpdateInfo {
   const rawTag = data.tag_name ?? currentVersion;
-  const latestVersion = normalizeVersion(rawTag) || normalizeVersion(currentVersion);
+  const candidate = normalizeVersion(rawTag);
+  const latestVersion = /^\d+(\.\d+){1,2}$/.test(candidate)
+    ? candidate
+    : normalizeVersion(currentVersion);
   const apkAsset =
     (data.assets ?? []).find((asset) => asset.name?.toLowerCase().endsWith('.apk')) ?? null;
 
   return {
     currentVersion: normalizeVersion(currentVersion),
     latestVersion,
-    hasUpdate: compareSemver(latestVersion, currentVersion) > 0,
+    hasUpdate: compareSemver(rawTag, currentVersion) > 0,
     releaseUrl: data.html_url || GITHUB_RELEASES_PAGE,
     apkUrl: apkAsset?.browser_download_url ?? null,
     apkName: apkAsset?.name ?? null,

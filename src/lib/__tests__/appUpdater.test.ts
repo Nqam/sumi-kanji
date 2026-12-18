@@ -13,6 +13,8 @@ describe('appUpdater', () => {
     expect(compareSemver('v2.0.0', '1.9.9')).toBe(1);
     expect(compareSemver('1.0.0', 'v1.0.0')).toBe(0);
     expect(compareSemver('1.0.0', '1.0.1')).toBe(-1);
+    expect(compareSemver('1.2.0', '1.2.0-beta.1')).toBe(1);
+    expect(compareSemver('1.2.0-beta.1', '1.2.0')).toBe(-1);
   });
 
   it('parses GitHub release payload and extracts APK asset', () => {

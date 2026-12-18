@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, ExternalLink, RefreshCw, Sparkles, X } from 'lucide-react';
 import {
   androidDownloadAndInstallApk,
@@ -13,30 +13,44 @@ interface UpdateModalProps {
   info: AppUpdateInfo;
   onClose: () => void;
   onDismissVersion: (version: string) => void;
+  onInstallingChange?: (installing: boolean) => void;
 }
 
-export function UpdateModal({ info, onClose, onDismissVersion }: UpdateModalProps) {
+export function UpdateModal({
+  info,
+  onClose,
+  onDismissVersion,
+  onInstallingChange,
+}: UpdateModalProps) {
   const android = isAndroidApp();
   const [installing, setInstalling] = useState(false);
   const [progress, setProgress] = useState<AndroidUpdateProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const onCloseRef = useRef(onClose);
+  const installingRef = useRef(installing);
+  const isMountedRef = useRef(true);
+  onCloseRef.current = onClose;
+  installingRef.current = installing;
 
   useEffect(() => {
+    isMountedRef.current = true;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !installing) onClose();
+      if (e.key === 'Escape' && !installingRef.current) onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
     const unsub = onAndroidUpdateProgress((next) => {
-      setProgress(next);
+      if (isMountedRef.current) setProgress(next);
     });
     return () => {
+      isMountedRef.current = false;
+      onInstallingChange?.(false);
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
       unsub();
     };
-  }, [onClose, installing]);
+  }, [onInstallingChange]);
 
   const handleInstallApk = async () => {
     if (!info.apkUrl) {
@@ -51,16 +65,23 @@ export function UpdateModal({ info, onClose, onDismissVersion }: UpdateModalProp
 
     setError(null);
     setInstalling(true);
+    onInstallingChange?.(true);
     setProgress({ progress: 0, status: 'downloading' });
     try {
       await androidDownloadAndInstallApk(
         info.apkUrl,
         info.apkName || `sumi-kanji-v${info.latestVersion}.apk`,
       );
-      setInstalling(false);
+      if (isMountedRef.current) {
+        setInstalling(false);
+        onInstallingChange?.(false);
+      }
     } catch (err) {
-      setInstalling(false);
-      setError(err instanceof Error ? err.message : 'Не удалось загрузить обновление');
+      if (isMountedRef.current) {
+        setInstalling(false);
+        onInstallingChange?.(false);
+        setError(err instanceof Error ? err.message : 'Не удалось загрузить обновление');
+      }
     }
   };
 

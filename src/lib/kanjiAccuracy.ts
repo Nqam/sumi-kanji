@@ -20,9 +20,10 @@ export function computeKanjiAccuracy(progress?: KanjiProgress): KanjiAccuracyInf
   const correct = drawSuccess + quizSuccess;
 
   if (attempts > 0) {
+    const rawPct = Math.round((correct / attempts) * 100);
     return {
       studied: true,
-      percent: Math.round((correct / attempts) * 100),
+      percent: Math.max(0, Math.min(100, rawPct)),
       attempts,
       correct,
       drawAttempts,

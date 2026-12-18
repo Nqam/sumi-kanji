@@ -47,6 +47,8 @@ export function KanjiDetailModal({
 
   useEffect(() => {
     let active = true;
+    setPaths(null);
+    setExamples([]);
     loadStrokesForGrade(kanji.g)
       .then((map) => {
         if (active) setPaths(map[kanji.k] || []);
@@ -88,7 +90,7 @@ export function KanjiDetailModal({
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           {paths ? (
-            <StrokePlayer paths={paths} size={136} autoPlay speed={strokeAnimSpeed} />
+            <StrokePlayer key={kanji.k} paths={paths} size={136} autoPlay speed={strokeAnimSpeed} />
           ) : (
             <div
               className="jp"

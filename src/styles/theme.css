@@ -6,7 +6,7 @@
   --surface-hover: #EAE5DC;
   --ink: #1A1A1D;
   --ink-secondary: #6B6862;
-  --ink-tertiary: #9B968E;
+  --ink-tertiary: #767169;
   --border: #E6E2DA;
   --accent: #C83E3B;
   --accent-soft: rgba(200, 62, 59, 0.11);
@@ -57,7 +57,7 @@
   --surface-hover: #2E2E37;
   --ink: #F2EFE9;
   --ink-secondary: #A19D95;
-  --ink-tertiary: #6E6A63;
+  --ink-tertiary: #8E8A82;
   --border: #2C2C34;
   --accent: #E05652;
   --accent-soft: rgba(224, 86, 82, 0.16);
@@ -69,7 +69,7 @@
   --known-soft: rgba(120, 163, 135, 0.18);
   --warn: #DFA042;
   --warn-soft: rgba(223, 160, 66, 0.16);
-  --danger: #E05652;
+  --danger: #F06A65;
   --danger-soft: rgba(224, 86, 82, 0.16);
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.25);
   --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.4);

@@ -47,7 +47,36 @@ export function KanjiCanvas({
   const remainingTarget = Math.max(0, expectedPaths.length - safePrefilled);
   const hintUsedRef = useRef(initialGhost || flashMode || safePrefilled > 0);
 
-  // Reset when expectedPaths changes (new question)
+  const rectRef = useRef<{ left: number; top: number; width: number; height: number } | null>(
+    null
+  );
+  const colorsRef = useRef({
+    ink: '#1A1A1D',
+    good: '#2F7A54',
+    warn: '#B87B22',
+    bad: '#C83E3B',
+  });
+
+  const refreshColors = useCallback(() => {
+    const styles = getComputedStyle(document.documentElement);
+    colorsRef.current = {
+      ink: styles.getPropertyValue('--ink').trim() || '#1A1A1D',
+      good: styles.getPropertyValue('--success').trim() || '#2F7A54',
+      warn: styles.getPropertyValue('--warn').trim() || '#B87B22',
+      bad: styles.getPropertyValue('--danger').trim() || '#C83E3B',
+    };
+  }, []);
+
+  const refreshRect = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const r = canvas.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      rectRef.current = { left: r.left, top: r.top, width: r.width, height: r.height };
+    }
+  }, []);
+
+  // Reset when expectedPaths or mode props change (new question)
   useEffect(() => {
     strokesRef.current = [];
     currentStrokeRef.current = null;
@@ -75,7 +104,7 @@ export function KanjiCanvas({
         flashTimerRef.current = null;
       }
     };
-  }, [expectedPaths, initialGhost, flashMode]);
+  }, [expectedPaths, initialGhost, flashMode, safePrefilled]);
 
   const redraw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -83,7 +112,10 @@ export function KanjiCanvas({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const rect = canvas.getBoundingClientRect();
+    const rect = rectRef.current ?? canvas.getBoundingClientRect();
+    if (!rectRef.current && rect.width > 0 && rect.height > 0) {
+      rectRef.current = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    }
     const dpr = window.devicePixelRatio || 1;
     const targetW = Math.round(rect.width * dpr);
     const targetH = Math.round(rect.height * dpr);
@@ -97,11 +129,7 @@ export function KanjiCanvas({
     ctx.clearRect(0, 0, rect.width, rect.height);
 
     const scale = rect.width / VIEWBOX;
-    const styles = getComputedStyle(document.documentElement);
-    const inkColor = styles.getPropertyValue('--ink').trim() || '#1A1A1D';
-    const goodColor = styles.getPropertyValue('--success').trim() || '#2F7A54';
-    const warnColor = styles.getPropertyValue('--warn').trim() || '#B87B22';
-    const badColor = styles.getPropertyValue('--danger').trim() || '#C83E3B';
+    const { ink: inkColor, good: goodColor, warn: warnColor, bad: badColor } = colorsRef.current;
 
     const drawStroke = (pts: Point[], color: string) => {
       if (pts.length === 0) return;
@@ -153,13 +181,45 @@ export function KanjiCanvas({
   }, [redraw, strokeCount, result]);
 
   useEffect(() => {
-    const onResize = () => redraw();
+    refreshColors();
+    refreshRect();
+    const onResize = () => {
+      refreshRect();
+      redraw();
+    };
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [redraw]);
+
+    const canvas = canvasRef.current;
+    const ro =
+      typeof ResizeObserver !== 'undefined' && canvas
+        ? new ResizeObserver(() => {
+            refreshRect();
+            redraw();
+          })
+        : null;
+    if (ro && canvas) ro.observe(canvas);
+
+    const mo =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(() => {
+            refreshColors();
+            redraw();
+          })
+        : null;
+    mo?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
+
+    return () => {
+      window.removeEventListener('resize', onResize);
+      ro?.disconnect();
+      mo?.disconnect();
+    };
+  }, [redraw, refreshColors, refreshRect]);
 
   const toViewBoxPoint = (e: React.PointerEvent<HTMLCanvasElement>): Point => {
-    const rect = e.currentTarget.getBoundingClientRect();
+    const rect = rectRef.current ?? e.currentTarget.getBoundingClientRect();
     const x = ((e.clientX - rect.left) / rect.width) * VIEWBOX;
     const y = ((e.clientY - rect.top) / rect.height) * VIEWBOX;
     return {
@@ -171,6 +231,8 @@ export function KanjiCanvas({
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (result) return;
     if (activePointerId.current !== null) return;
+    refreshRect();
+    refreshColors();
     if (flashVisible) {
       setFlashVisible(false);
       if (flashTimerRef.current !== null) {
@@ -197,6 +259,11 @@ export function KanjiCanvas({
   const finishPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (activePointerId.current !== e.pointerId) return;
     activePointerId.current = null;
+    if (e.type === 'pointercancel') {
+      currentStrokeRef.current = null;
+      redraw();
+      return;
+    }
     if (currentStrokeRef.current && currentStrokeRef.current.length > 0) {
       strokesRef.current = [...strokesRef.current, currentStrokeRef.current];
       currentStrokeRef.current = null;
@@ -269,6 +336,7 @@ export function KanjiCanvas({
           <button
             type="button"
             className="btn btn-ghost btn-sm"
+            disabled={result !== null}
             onClick={() =>
               setShowGhost((g) => {
                 const next = !g;

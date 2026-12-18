@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sumi-kanji-v28';
+const CACHE_NAME = 'sumi-kanji-v29';
 const BASE = '/sumi-kanji/';
 
 self.addEventListener('install', (event) => {
@@ -7,8 +7,6 @@ self.addEventListener('install', (event) => {
     (async () => {
       const cache = await caches.open(CACHE_NAME);
       const coreUrls = [
-        BASE,
-        `${BASE}index.html`,
         `${BASE}icon.svg`,
         `${BASE}icon-192.png`,
         `${BASE}icon-512.png`,
@@ -19,10 +17,12 @@ self.addEventListener('install', (event) => {
       ];
       await Promise.all(coreUrls.map((u) => cache.add(u).catch(() => {})));
 
-      // Pre-cache built JS/CSS assets referenced by index.html so offline works after 1st visit
+      // Fetch fresh index.html and cache it atomically alongside its hashed JS/CSS assets
       try {
         const resp = await fetch(`${BASE}index.html`, { cache: 'no-cache' });
         if (resp.ok) {
+          await cache.put(BASE, resp.clone()).catch(() => {});
+          await cache.put(`${BASE}index.html`, resp.clone()).catch(() => {});
           const html = await resp.text();
           const assetMatches = html.match(/\/sumi-kanji\/assets\/[^"'\s)]+/g) || [];
           const uniqueAssets = Array.from(new Set(assetMatches));
@@ -51,22 +51,44 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.endsWith('/oauth-bridge.html')) return;
 
-  // Cache-first for static kanji/stroke data JSON files & hashed Vite assets
-  if (
-    (url.pathname.startsWith(`${BASE}data/`) && url.pathname.endsWith('.json')) ||
-    url.pathname.startsWith(`${BASE}assets/`)
-  ) {
+  // Cache-first scoped to CACHE_NAME for immutable hashed Vite assets
+  if (url.pathname.startsWith(`${BASE}assets/`)) {
     event.respondWith(
-      caches.match(request).then((cached) => {
-        if (cached) return cached;
-        return fetch(request).then((resp) => {
-          if (resp.ok) {
-            const copy = resp.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return resp;
-        });
-      })
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.match(request).then((cached) => {
+          if (cached) return cached;
+          return fetch(request).then((resp) => {
+            if (resp.ok) {
+              cache.put(request, resp.clone()).catch(() => {});
+            }
+            return resp;
+          });
+        })
+      )
+    );
+    return;
+  }
+
+  // Stale-While-Revalidate for unhashed data JSON files so dataset updates propagate
+  if (url.pathname.startsWith(`${BASE}data/`) && url.pathname.endsWith('.json')) {
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(CACHE_NAME);
+        const cached = await cache.match(request);
+        const networkPromise = fetch(request, { cache: 'no-cache' })
+          .then((resp) => {
+            if (resp.ok) {
+              cache.put(request, resp.clone()).catch(() => {});
+            }
+            return resp;
+          })
+          .catch(() => null);
+        if (cached) {
+          event.waitUntil(networkPromise);
+          return cached;
+        }
+        return (await networkPromise) || new Response('Offline', { status: 503 });
+      })()
     );
     return;
   }

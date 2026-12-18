@@ -28,20 +28,26 @@ export function StrokePlayer({
   showNumbers = true,
   speed = 'normal',
 }: StrokePlayerProps) {
-  const [visibleCount, setVisibleCount] = useState<number>(autoPlay ? 0 : paths.length);
-  const [playing, setPlaying] = useState<boolean>(autoPlay);
+  const [visibleCount, setVisibleCount] = useState<number>(() =>
+    autoPlay ? (paths.length > 0 ? 1 : 0) : paths.length
+  );
+  const [playing, setPlaying] = useState<boolean>(autoPlay && paths.length > 0);
+  const [animateStrokes, setAnimateStrokes] = useState<boolean>(autoPlay && paths.length > 0);
   const stepMs = SPEED_MS[speed];
 
   useEffect(() => {
-    setVisibleCount(autoPlay ? 0 : paths.length);
-    setPlaying(autoPlay);
+    setVisibleCount(autoPlay ? (paths.length > 0 ? 1 : 0) : paths.length);
+    setPlaying(autoPlay && paths.length > 0);
+    setAnimateStrokes(autoPlay && paths.length > 0);
   }, [paths, autoPlay]);
 
   useEffect(() => {
     if (!playing || paths.length === 0) return;
     if (visibleCount >= paths.length) {
-      setPlaying(false);
-      return;
+      const doneTimer = window.setTimeout(() => {
+        setPlaying(false);
+      }, stepMs);
+      return () => window.clearTimeout(doneTimer);
     }
     const timer = window.setTimeout(() => {
       setVisibleCount((c) => c + 1);
@@ -50,12 +56,16 @@ export function StrokePlayer({
   }, [playing, visibleCount, paths.length, stepMs]);
 
   const handleReplay = () => {
-    setVisibleCount(0);
+    if (paths.length === 0) return;
+    setAnimateStrokes(true);
+    setVisibleCount(1);
     setPlaying(true);
   };
 
   const handleStep = () => {
+    if (paths.length === 0) return;
     setPlaying(false);
+    setAnimateStrokes(true);
     setVisibleCount((c) => (c >= paths.length ? 1 : c + 1));
   };
 
@@ -108,21 +118,27 @@ export function StrokePlayer({
 
           {/* Animated active strokes */}
           {paths.slice(0, visibleCount).map((d, i) => {
-            const isLatest = i === visibleCount - 1 && playing;
+            const isLatest = i === visibleCount - 1 && (playing || animateStrokes);
+            const shouldAnimate = animateStrokes && i === visibleCount - 1;
             return (
               <path
                 key={`fg-${i}`}
                 d={d}
                 fill="none"
-                stroke={isLatest ? 'var(--accent)' : 'var(--ink)'}
+                stroke={isLatest && playing ? 'var(--accent)' : 'var(--ink)'}
                 strokeWidth="4.6"
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 pathLength={100}
                 strokeDasharray="100"
-                style={{
-                  animation: `sumiStrokeDraw ${Math.round(stepMs * 0.9)}ms ease-out forwards`,
-                }}
+                strokeDashoffset={shouldAnimate ? 100 : 0}
+                style={
+                  shouldAnimate
+                    ? {
+                        animation: `sumiStrokeDraw ${Math.round(stepMs * 0.9)}ms ease-out forwards`,
+                      }
+                    : undefined
+                }
               />
             );
           })}
@@ -155,24 +171,27 @@ export function StrokePlayer({
       </div>
 
       <div className="row" style={{ gap: 6 }}>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={handleReplay}>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={handleReplay}
+          disabled={paths.length === 0}
+        >
           {playing ? <RotateCcw size={14} /> : <Play size={14} />}
           <span>{playing ? 'Заново' : 'Показать'}</span>
         </button>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={handleStep}>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={handleStep}
+          disabled={paths.length === 0}
+        >
           <SkipForward size={14} />
           <span>
             {visibleCount}/{paths.length}
           </span>
         </button>
       </div>
-
-      <style>{`
-        @keyframes sumiStrokeDraw {
-          from { stroke-dashoffset: 100; }
-          to { stroke-dashoffset: 0; }
-        }
-      `}</style>
     </div>
   );
 }

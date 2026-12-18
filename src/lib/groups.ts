@@ -149,7 +149,12 @@ export function computeGroupProgress(
 
   const total = items.length;
   const completed = mastered + known;
-  const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
+  const percent =
+    total > 0
+      ? completed >= total
+        ? 100
+        : Math.min(99, Math.round((completed / total) * 100))
+      : 0;
 
   return { total, newCount, learning, mastered, known, completed, percent };
 }
